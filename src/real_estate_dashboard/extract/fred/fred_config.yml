@@ -1,0 +1,15 @@
+fred_series:
+  mortgage_rates:
+    series_id: MORTGAGE30US
+    geography: national
+    frequency: weekly
+
+  hpi:
+    series_id: ATNHPIUS12060Q
+    geography: atlanta_metro
+    frequency: quarterly
+
+  active_listing_count:
+    series_id: ACTLISCOU12060
+    geography: atlanta_metro
+    frequency: monthly
