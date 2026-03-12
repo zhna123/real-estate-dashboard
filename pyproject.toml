@@ -11,7 +11,8 @@ dependencies = [
     "pandas",
     "httpx",
     "pyyaml",
-    "python-dotenv"
+    "python-dotenv",
+    "pyarrow",
 ]
 
 [tool.poetry]

@@ -21,8 +21,6 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 class FredSeriesConfig:
     name: str
     series_id: str
-    geography: str
-    frequency: str
 
 
 def get_project_root() -> Path:
@@ -45,8 +43,6 @@ def load_series_configs(config_path: Path) -> list[FredSeriesConfig]:
         FredSeriesConfig(
             name=name,
             series_id=details["series_id"],
-            geography=details["geography"],
-            frequency=details["frequency"],
         )
         for name, details in series_items.items()
     ]
@@ -109,20 +105,18 @@ def save_raw_response(
     series_name: str,
     payload: dict,
     metadata: dict,
+    snapshot_date: str,
     raw_file_name: str,
 ) -> Path:
     series_output_dir = output_root / series_name
-    series_output_dir.mkdir(parents=True, exist_ok=True)
-    snapshot_path = series_output_dir / raw_file_name
-    snapshot_metadata_path = series_output_dir / raw_file_name.replace(".json", ".meta.json")
-    latest_path = series_output_dir / "latest.json"
-    latest_metadata_path = series_output_dir / "latest.meta.json"
+    snapshot_output_dir = series_output_dir / f"snapshot_date={snapshot_date}"
+    snapshot_output_dir.mkdir(parents=True, exist_ok=True)
+    snapshot_path = snapshot_output_dir / raw_file_name
+    snapshot_metadata_path = snapshot_output_dir / raw_file_name.replace(".json", ".meta.json")
     serialized_payload = json.dumps(payload, indent=2)
     serialized_metadata = json.dumps(metadata, indent=2)
     snapshot_path.write_text(serialized_payload, encoding="utf-8")
     snapshot_metadata_path.write_text(serialized_metadata, encoding="utf-8")
-    latest_path.write_text(serialized_payload, encoding="utf-8")
-    latest_metadata_path.write_text(serialized_metadata, encoding="utf-8")
     return snapshot_path
 
 
@@ -135,6 +129,7 @@ def run() -> list[Path]:
     output_root.mkdir(parents=True, exist_ok=True)
 
     extracted_at = datetime.now(timezone.utc)
+    snapshot_date = extracted_at.strftime("%Y-%m-%d")
     raw_file_name = extracted_at.strftime("%Y-%m-%dT%H%M%S.json")
     pipeline_run_id = extracted_at.strftime("fred_%Y%m%d_%H%M%S")
     saved_paths: list[Path] = []
@@ -157,6 +152,7 @@ def run() -> list[Path]:
                     series_name=series_config.name,
                     payload=payload,
                     metadata=metadata,
+                    snapshot_date=snapshot_date,
                     raw_file_name=raw_file_name,
                 )
             )
