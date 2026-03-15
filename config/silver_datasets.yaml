@@ -1,0 +1,180 @@
+datasets:
+  - source_system: redfin
+    source_dataset: metro_market_tracker
+    columns_drop: [
+      "region_type_id",
+      "table_id",
+      "property_type_id",
+      "parent_metro_region_metro_code",
+      "last_updated",
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+
+    date_columns: [
+      "period_begin",
+      "period_end",
+      "_meta_snapshot_date",
+    ]
+
+    unique_key_columns: [
+      "period_end",
+      "region",
+      "property_type",
+      "is_seasonally_adjusted",
+    ]
+    reshape:
+      operation: none
+
+  - source_system: redfin
+    source_dataset: city_market_tracker
+    columns_drop: [
+      "region_type_id",
+      "table_id",
+      "property_type_id",
+      "parent_metro_region_metro_code",
+      "last_updated",
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+    date_columns: [
+      "period_begin",
+      "period_end",
+      "_meta_snapshot_date",
+    ]
+    unique_key_columns: [
+      "period_end",
+      "region",
+      "property_type",
+      "is_seasonally_adjusted",
+      "parent_metro_region",
+    ]
+    reshape:
+      operation: none
+
+  - source_system: zillow
+    source_dataset: city_zori
+    columns_drop: [
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+    date_columns: [
+      "period_end",
+      "_meta_snapshot_date",
+    ]
+    unique_key_columns: [
+      "regionid",
+      "period_end"
+    ]
+    reshape:
+      operation: melt
+      id_vars: [
+        "regionid",
+        "sizerank",
+        "regionname",
+        "regiontype",
+        "statename",
+        "state",
+        "metro",
+        "countyname",
+        "_meta_snapshot_date",
+        "_meta_source_system",
+        "_meta_source_dataset",
+        "_meta_source_file_name",
+        "_meta_run_id",
+      ]
+      value_vars_pattern: "^[0-9]{4}_[0-9]{2}_[0-9]{2}$"
+      var_name: "period_end"
+      value_name: "zori"
+
+  - source_system: zillow
+    source_dataset: metro_zori
+    columns_drop: [
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+    date_columns: [
+      "period_end",
+      "_meta_snapshot_date",
+    ]
+    unique_key_columns: [
+      "regionid",
+      "period_end"
+    ]
+    reshape:
+      operation: melt
+      id_vars: [
+        "regionid",
+        "sizerank",
+        "regionname",
+        "regiontype",
+        "statename",
+        "_meta_snapshot_date",
+        "_meta_source_system",
+        "_meta_source_dataset",
+        "_meta_source_file_name",
+        "_meta_run_id",
+      ]
+      value_vars_pattern: "^[0-9]{4}_[0-9]{2}_[0-9]{2}$"
+      var_name: "period_end"
+      value_name: "zori"
+      
+  - source_system: fred
+    source_dataset: mortgage_rates
+    columns_drop: [
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+    date_columns: [
+      "realtime_start",
+      "realtime_end",
+      "date",
+      "_meta_snapshot_date",
+    ]
+    unique_key_columns: [
+      "date",
+      "realtime_start",
+      "realtime_end",
+    ]
+    reshape:
+      operation: none
+
+  - source_system: fred
+    source_dataset: hpi
+    columns_drop: [
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+    date_columns: [
+      "realtime_start",
+      "realtime_end",
+      "date",
+      "_meta_snapshot_date",
+    ]
+    unique_key_columns: [
+      "date",
+      "realtime_start",
+      "realtime_end",
+    ]
+    reshape:
+      operation: none
+
+  - source_system: fred
+    source_dataset: active_listing_count
+    columns_drop: [
+      "_meta_ingestion_timestamp",
+      "_meta_file_last_modified",
+    ]
+    date_columns: [
+      "realtime_start",
+      "realtime_end",
+      "date",
+      "_meta_snapshot_date",
+    ]
+    unique_key_columns: [
+      "date",
+      "realtime_start",
+      "realtime_end",
+    ]
+    reshape:
+      operation: none

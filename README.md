@@ -96,6 +96,47 @@ Run logs are written to:
 data/logs/bronze_runs/
 ```
 
+## Silver Pipeline
+
+The silver layer reads bronze parquet partitions and applies configurable, dataset-specific cleanup:
+
+- column exclusion (`columns_drop`)
+- optional reshape (`reshape.operation: none|melt`)
+- date casting and inferred numeric casting (including numeric-looking object columns)
+- conservative string standardization on inferred string columns (trim + collapse whitespace only)
+- validation reporting for row counts, null counts, and duplicate key counts
+
+Run all configured silver datasets:
+
+```bash
+PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date 2026-03-10
+```
+
+Run one silver dataset:
+
+```bash
+PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date 2026-03-10 --dataset mortgage_rates
+```
+
+Input/output path patterns:
+
+```text
+data/bronze/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/
+data/silver/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/
+```
+
+Config file:
+
+```text
+config/silver_datasets.yaml
+```
+
+Run logs are written to:
+
+```text
+data/logs/silver_runs/
+```
+
 ## Tests
 
 Run tests with:

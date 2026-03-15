@@ -27,7 +27,7 @@ def normalize_column_names(columns: list[str]) -> list[str]:
 
 
 def apply_column_normalization(dataframe: pd.DataFrame) -> pd.DataFrame:
-    normalized = dataframe.copy()
+    normalized = dataframe
     normalized.columns = normalize_column_names([str(column) for column in dataframe.columns])
     return normalized
 
@@ -42,7 +42,7 @@ def append_metadata_columns(
     run_id: str,
     snapshot_date: str,
 ) -> pd.DataFrame:
-    enriched = dataframe.copy()
+    enriched = dataframe
     raw_relative_path = file_path.relative_to(project_root).as_posix()
     file_last_modified = datetime.fromtimestamp(file_path.stat().st_mtime, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
