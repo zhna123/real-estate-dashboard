@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pandas as pd
+import polars as pl
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,7 @@ class SilverPipelineTests(unittest.TestCase):
                 project_root / "data" / "bronze" / "fred" / "mortgage_rates" / f"snapshot_date={snapshot_date}"
             )
             bronze_partition.mkdir(parents=True, exist_ok=True)
-            bronze_df = pd.DataFrame(
+            bronze_df = pl.DataFrame(
                 [
                     {
                         "date": "2026-03-01",
@@ -48,7 +48,7 @@ class SilverPipelineTests(unittest.TestCase):
                     },
                 ]
             )
-            bronze_df.to_parquet(bronze_partition / "part1.parquet", index=False)
+            bronze_df.write_parquet(bronze_partition / "part1.parquet")
 
             config = SilverDatasetConfig(
                 source_system="fred",
@@ -74,11 +74,11 @@ class SilverPipelineTests(unittest.TestCase):
             self.assertIsNotNone(output_file)
             assert output_file is not None
             self.assertTrue(output_file.exists())
-            result_df = pd.read_parquet(output_file)
+            result_df = pl.read_parquet(output_file)
 
-            self.assertTrue(pd.api.types.is_datetime64_any_dtype(result_df["date"]))
-            self.assertTrue(pd.api.types.is_numeric_dtype(result_df["value"]))
-            self.assertEqual("MORTGAGE30US", result_df.loc[0, "series_id"])
+            self.assertEqual(pl.Datetime, result_df.schema["date"])
+            self.assertIn(result_df.schema["value"], {pl.Float64, pl.Int64})
+            self.assertEqual("MORTGAGE30US", result_df.row(0, named=True)["series_id"])
             self.assertIn("_meta_snapshot_date", result_df.columns)
 
             log_files = list(log_root.glob("*.json"))
@@ -134,7 +134,7 @@ class SilverConfigValidationTests(unittest.TestCase):
                 load_silver_config(config_path)
 
     def test_melt_uses_value_vars_pattern_and_casts_var_name_date(self) -> None:
-        dataframe = pd.DataFrame(
+        dataframe = pl.DataFrame(
             [
                 {
                     "regionid": 101,
@@ -161,13 +161,13 @@ class SilverConfigValidationTests(unittest.TestCase):
 
         transformed = run_silver_transforms(dataframe, dataset_config)
 
-        self.assertEqual(2, len(transformed))
+        self.assertEqual(2, transformed.height)
         self.assertCountEqual(
-            transformed["period_end"].dt.strftime("%Y-%m-%d").tolist(),
+            transformed.get_column("period_end").dt.strftime("%Y-%m-%d").to_list(),
             ["2015-01-31", "2015-02-28"],
         )
-        self.assertTrue(pd.api.types.is_datetime64_any_dtype(transformed["period_end"]))
-        self.assertTrue(pd.api.types.is_numeric_dtype(transformed["zori"]))
+        self.assertEqual(pl.Datetime, transformed.schema["period_end"])
+        self.assertIn(transformed.schema["zori"], {pl.Float64, pl.Int64})
         self.assertNotIn("not_a_month_column", transformed.columns)
 
 

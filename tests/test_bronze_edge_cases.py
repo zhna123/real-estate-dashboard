@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pandas as pd
+import polars as pl
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +50,7 @@ class BronzePipelineEdgeCaseTests(unittest.TestCase):
 
             call_count = {"n": 0}
 
-            def flaky_write_parquet(dataframe: pd.DataFrame, output_path: Path) -> Path:
+            def flaky_write_parquet(dataframe: pl.DataFrame, output_path: Path) -> Path:
                 call_count["n"] += 1
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 output_path.write_text("partial", encoding="utf-8")
@@ -80,7 +80,7 @@ class BronzePipelineEdgeCaseTests(unittest.TestCase):
                 "failed run should clean staging partition",
             )
 
-            def success_write_parquet(dataframe: pd.DataFrame, output_path: Path) -> Path:
+            def success_write_parquet(dataframe: pl.DataFrame, output_path: Path) -> Path:
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 output_path.write_text("ok", encoding="utf-8")
                 return output_path
@@ -158,7 +158,7 @@ class MetadataEdgeCaseTests(unittest.TestCase):
             raw_file_path.parent.mkdir(parents=True, exist_ok=True)
             raw_file_path.write_text("value\n1\n", encoding="utf-8")
 
-            dataframe = pd.DataFrame([{"_meta_source_system": "from_source", "value": "1"}])
+            dataframe = pl.DataFrame([{"_meta_source_system": "from_source", "value": "1"}])
             config = BronzeDatasetConfig(
                 source_system="fred",
                 source_dataset="mortgage_rates",
@@ -177,9 +177,10 @@ class MetadataEdgeCaseTests(unittest.TestCase):
                 snapshot_date="2026-03-10",
             )
 
-            self.assertEqual("from_source", result.loc[0, "_meta_source_system"])
+            first_row = result.row(0, named=True)
+            self.assertEqual("from_source", first_row["_meta_source_system"])
             self.assertIn("_meta_source_system_2", result.columns)
-            self.assertEqual("fred", result.loc[0, "_meta_source_system_2"])
+            self.assertEqual("fred", first_row["_meta_source_system_2"])
 
 
 class ConfigValidationTests(unittest.TestCase):
@@ -245,8 +246,8 @@ class JsonRecordPathTests(unittest.TestCase):
                 json_record_path="outer.observations",
             )
             dataframe = read_raw_file(file_path, ok_config)
-            self.assertEqual(2, len(dataframe))
-            self.assertListEqual(["1", "2"], dataframe["x"].tolist())
+            self.assertEqual(2, dataframe.height)
+            self.assertListEqual(["1", "2"], dataframe.get_column("x").to_list())
 
             bad_config = BronzeDatasetConfig(
                 source_system="fred",
