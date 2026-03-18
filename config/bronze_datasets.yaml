@@ -11,6 +11,18 @@ datasets:
     raw_dir: data/raw/zillow/metro_zori
     file_pattern: "*.csv"
 
+  - source_system: zillow
+    source_dataset: city_zhvi
+    file_format: csv
+    raw_dir: data/raw/zillow/city_zhvi
+    file_pattern: "*.csv"
+
+  - source_system: zillow
+    source_dataset: metro_zhvi
+    file_format: csv
+    raw_dir: data/raw/zillow/metro_zhvi
+    file_pattern: "*.csv"
+
   - source_system: redfin
     source_dataset: city_market_tracker
     file_format: tsv
