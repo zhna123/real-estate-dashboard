@@ -6,9 +6,21 @@ datasets:
     file_pattern: "*.csv"
 
   - source_system: zillow
+    source_dataset: city_zori_nsa
+    file_format: csv
+    raw_dir: data/raw/zillow/city_zori_nsa
+    file_pattern: "*.csv"
+
+  - source_system: zillow
     source_dataset: metro_zori
     file_format: csv
     raw_dir: data/raw/zillow/metro_zori
+    file_pattern: "*.csv"
+
+  - source_system: zillow
+    source_dataset: metro_zori_nsa
+    file_format: csv
+    raw_dir: data/raw/zillow/metro_zori_nsa
     file_pattern: "*.csv"
 
   - source_system: zillow
