@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
+import polars as pl
 
 from .config_loader import BronzeDatasetConfig
 
@@ -26,14 +26,15 @@ def normalize_column_names(columns: list[str]) -> list[str]:
     return normalized
 
 
-def apply_column_normalization(dataframe: pd.DataFrame) -> pd.DataFrame:
-    normalized = dataframe
-    normalized.columns = normalize_column_names([str(column) for column in dataframe.columns])
-    return normalized
+def apply_column_normalization(dataframe: pl.DataFrame) -> pl.DataFrame:
+    original_columns = [str(column) for column in dataframe.columns]
+    normalized_columns = normalize_column_names(original_columns)
+    rename_mapping = dict(zip(original_columns, normalized_columns, strict=True))
+    return dataframe.rename(rename_mapping)
 
 
 def append_metadata_columns(
-    dataframe: pd.DataFrame,
+    dataframe: pl.DataFrame,
     *,
     dataset_config: BronzeDatasetConfig,
     file_path: Path,
@@ -41,8 +42,7 @@ def append_metadata_columns(
     ingestion_timestamp: str,
     run_id: str,
     snapshot_date: str,
-) -> pd.DataFrame:
-    enriched = dataframe
+) -> pl.DataFrame:
     raw_relative_path = file_path.relative_to(project_root).as_posix()
     file_last_modified = datetime.fromtimestamp(file_path.stat().st_mtime, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
@@ -58,12 +58,11 @@ def append_metadata_columns(
         "snapshot_date": snapshot_date,
     }
     metadata_columns = _build_non_conflicting_metadata_columns(
-        existing_columns=[str(column) for column in enriched.columns],
+        existing_columns=[str(column) for column in dataframe.columns],
         metadata_values=metadata_values,
     )
-    for column_name, column_value in metadata_columns.items():
-        enriched[column_name] = column_value
-    return enriched
+    expressions = [pl.lit(column_value).alias(column_name) for column_name, column_value in metadata_columns.items()]
+    return dataframe.with_columns(expressions)
 
 
 def _build_non_conflicting_metadata_columns(

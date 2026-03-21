@@ -40,7 +40,9 @@ Place downloaded files under:
 
 ```text
 data/raw/zillow/city_zori/snapshot_date=YYYY-MM-DD/
+data/raw/zillow/city_zori_nsa/snapshot_date=YYYY-MM-DD/
 data/raw/zillow/metro_zori/snapshot_date=YYYY-MM-DD/
+data/raw/zillow/metro_zori_nsa/snapshot_date=YYYY-MM-DD/
 data/raw/redfin/city_market_tracker/snapshot_date=YYYY-MM-DD/
 data/raw/redfin/metro_market_tracker/snapshot_date=YYYY-MM-DD/
 ```
@@ -49,7 +51,9 @@ Configured raw file patterns:
 
 ```text
 data/raw/zillow/city_zori/snapshot_date=YYYY-MM-DD/*.csv
+data/raw/zillow/city_zori_nsa/snapshot_date=YYYY-MM-DD/*.csv
 data/raw/zillow/metro_zori/snapshot_date=YYYY-MM-DD/*.csv
+data/raw/zillow/metro_zori_nsa/snapshot_date=YYYY-MM-DD/*.csv
 data/raw/redfin/city_market_tracker/snapshot_date=YYYY-MM-DD/*.tsv*
 data/raw/redfin/metro_market_tracker/snapshot_date=YYYY-MM-DD/*.tsv*
 data/raw/fred/mortgage_rates/snapshot_date=YYYY-MM-DD/*.json
@@ -136,6 +140,45 @@ Run logs are written to:
 ```text
 data/logs/silver_runs/
 ```
+
+## Gold Pipeline
+
+Run all configured gold datasets:
+
+```bash
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-10
+```
+
+Run one gold dataset:
+
+```bash
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-10 --dataset gold_atl_market_overview_monthly
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-10 --dataset gold_atl_market_overview_monthly_nsa
+```
+
+Input/output path patterns:
+
+```text
+data/silver/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/
+data/gold/<gold_dataset>/snapshot_date=YYYY-MM-DD/
+```
+
+Run logs are written to:
+
+```text
+data/logs/gold_runs/
+```
+
+Behavior notes:
+
+- Gold is idempotent: if the same output partition already exists, the run is skipped.
+- Writes are staged and promoted only after successful transform + validation.
+- Current gold dataset scope is Atlanta metro only with two monthly datasets:
+  - `gold_atl_market_overview_monthly` (SA)
+  - `gold_atl_market_overview_monthly_nsa` (NSA)
+- Seasonality basis:
+  - SA table uses SA Redfin + SA ZORI + SA ZHVI + FRED mortgage rates.
+  - NSA table uses NSA Redfin + NSA ZORI + SA ZHVI + FRED mortgage rates.
 
 ## Tests
 

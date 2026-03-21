@@ -3,7 +3,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-import pandas as pd
+import polars as pl
 
 
 def build_partition_path(
@@ -38,7 +38,7 @@ def cleanup_partition(partition_path: Path) -> None:
         shutil.rmtree(partition_path)
 
 
-def write_parquet(dataframe: pd.DataFrame, output_path: Path) -> Path:
+def write_parquet(dataframe: pl.DataFrame, output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    dataframe.to_parquet(output_path, index=False)
+    dataframe.write_parquet(output_path)
     return output_path

@@ -1,0 +1,95 @@
+datasets:
+  - gold_dataset: gold_atl_market_overview_monthly
+    grain: month_end
+    sources:
+      - source_system: redfin
+        source_dataset: metro_market_tracker
+        required_columns:
+          - period_end
+          - region
+          - property_type
+          - is_seasonally_adjusted
+      - source_system: zillow
+        source_dataset: metro_zhvi
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - zhvi
+      - source_system: zillow
+        source_dataset: metro_zori
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - zori
+      - source_system: fred
+        source_dataset: mortgage_rates
+        required_columns:
+          - date
+          - value
+    atlanta_filters:
+      redfin_metro_market_tracker:
+        region: "Atlanta, GA metro area"
+        property_type: "All Residential"
+        is_seasonally_adjusted: "true"
+      zillow_metro:
+        regionname: "Atlanta, GA"
+        regiontype: "msa"
+        statename: "GA"
+    unique_key_columns:
+      - month_end
+    required_non_null_columns:
+      - month_end
+      - market_name
+      - market_code
+      - mortgage_rate_monthly_avg
+  - gold_dataset: gold_atl_market_overview_monthly_nsa
+    grain: month_end
+    sources:
+      - source_system: redfin
+        source_dataset: metro_market_tracker
+        required_columns:
+          - period_end
+          - region
+          - property_type
+          - is_seasonally_adjusted
+      - source_system: zillow
+        source_dataset: metro_zhvi
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - zhvi
+      - source_system: zillow
+        source_dataset: metro_zori_nsa
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - zori
+      - source_system: fred
+        source_dataset: mortgage_rates
+        required_columns:
+          - date
+          - value
+    atlanta_filters:
+      redfin_metro_market_tracker:
+        region: "Atlanta, GA metro area"
+        property_type: "All Residential"
+        is_seasonally_adjusted: "false"
+      zillow_metro:
+        regionname: "Atlanta, GA"
+        regiontype: "msa"
+        statename: "GA"
+    unique_key_columns:
+      - month_end
+    required_non_null_columns:
+      - month_end
+      - market_name
+      - market_code
+      - mortgage_rate_monthly_avg
