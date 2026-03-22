@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config_loader import GoldDatasetConfig, load_gold_config
+from .gold_reader import build_required_gold_input_paths, read_required_gold_inputs
 from .logging_utils import write_gold_run_log
 from .silver_reader import build_required_silver_input_paths, read_required_silver_inputs
 from .transforms import run_gold_transforms
@@ -19,7 +20,7 @@ from .writers import (
 )
 
 DEFAULT_UNIQUE_KEY_COLUMNS = ("month_end",)
-DEFAULT_REQUIRED_NON_NULL_COLUMNS = ("month_end", "market_name", "market_code", "mortgage_rate_monthly_avg")
+DEFAULT_REQUIRED_NON_NULL_COLUMNS = ("month_end",)
 
 
 def get_project_root() -> Path:
@@ -133,11 +134,26 @@ def _run_dataset(
     snapshot_date: str,
 ) -> Path | None:
     started_at = datetime.now(timezone.utc)
+    silver_dataset_config = _with_source_systems(
+        dataset_config,
+        include_source_systems={"redfin", "zillow", "fred"},
+    )
+    gold_dataset_config = _with_source_systems(
+        dataset_config,
+        include_source_systems={"gold"},
+    )
+
     silver_input_paths = build_required_silver_input_paths(
         silver_root,
-        dataset_config=dataset_config,
+        dataset_config=silver_dataset_config,
         snapshot_date=snapshot_date,
     )
+    gold_input_paths = build_required_gold_input_paths(
+        gold_root,
+        dataset_config=gold_dataset_config,
+        snapshot_date=snapshot_date,
+    )
+    input_paths = {**silver_input_paths, **gold_input_paths}
 
     partition_path = build_partition_path(
         gold_root,
@@ -156,7 +172,7 @@ def _run_dataset(
             started_at=started_at,
             ended_at=ended_at,
             status="SKIPPED",
-            silver_input_paths=silver_input_paths,
+            silver_input_paths=input_paths,
             gold_output_path=partition_path,
             validation_report=None,
             error_message=None,
@@ -169,10 +185,20 @@ def _run_dataset(
     try:
         silver_inputs = read_required_silver_inputs(
             silver_root,
-            dataset_config=dataset_config,
+            dataset_config=silver_dataset_config,
             snapshot_date=snapshot_date,
         )
-        gold_dataframe = run_gold_transforms(silver_inputs, dataset_config)
+        gold_inputs = read_required_gold_inputs(
+            gold_root,
+            dataset_config=gold_dataset_config,
+            snapshot_date=snapshot_date,
+        )
+        if gold_dataset_config.sources and not gold_inputs:
+            raise ValueError(
+                f"No gold dependency inputs resolved for dataset '{dataset_config.gold_dataset}'."
+            )
+        all_inputs = {**silver_inputs, **gold_inputs}
+        gold_dataframe = run_gold_transforms(all_inputs, dataset_config)
         unique_key_columns = dataset_config.unique_key_columns or DEFAULT_UNIQUE_KEY_COLUMNS
         required_non_null_columns = dataset_config.required_non_null_columns or DEFAULT_REQUIRED_NON_NULL_COLUMNS
         validation_report = build_validation_report(
@@ -198,7 +224,7 @@ def _run_dataset(
             started_at=started_at,
             ended_at=ended_at,
             status="FAILED",
-            silver_input_paths=silver_input_paths,
+            silver_input_paths=input_paths,
             gold_output_path=partition_path,
             validation_report=None,
             error_message=str(exc),
@@ -218,7 +244,7 @@ def _run_dataset(
             started_at=started_at,
             ended_at=ended_at,
             status="SKIPPED",
-            silver_input_paths=silver_input_paths,
+            silver_input_paths=input_paths,
             gold_output_path=partition_path,
             validation_report=None,
             error_message="Gold partition was created during run; skipped publish.",
@@ -233,12 +259,32 @@ def _run_dataset(
         started_at=started_at,
         ended_at=ended_at,
         status="SUCCESS",
-        silver_input_paths=silver_input_paths,
+        silver_input_paths=input_paths,
         gold_output_path=partition_path,
         validation_report=validation_report,
         error_message=None,
     )
     return partition_path / f"{dataset_config.gold_dataset}.parquet"
+
+
+def _with_source_systems(
+    dataset_config: GoldDatasetConfig,
+    *,
+    include_source_systems: set[str],
+) -> GoldDatasetConfig:
+    return GoldDatasetConfig(
+        gold_dataset=dataset_config.gold_dataset,
+        grain=dataset_config.grain,
+        sources=tuple(
+            source_ref
+            for source_ref in dataset_config.sources
+            if source_ref.source_system in include_source_systems
+        ),
+        atlanta_filters=dataset_config.atlanta_filters,
+        score_thresholds=dataset_config.score_thresholds,
+        unique_key_columns=dataset_config.unique_key_columns,
+        required_non_null_columns=dataset_config.required_non_null_columns,
+    )
 
 
 def main() -> None:

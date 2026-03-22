@@ -1,6 +1,59 @@
 datasets:
-  - gold_dataset: gold_atl_market_overview_monthly
+  - gold_dataset: dim_location
+    grain: location_key
+    sources:
+      - source_system: redfin
+        source_dataset: metro_market_tracker
+        required_columns:
+          - region
+          - state_code
+          - property_type
+      - source_system: redfin
+        source_dataset: county_market_tracker
+        required_columns:
+          - region
+          - state_code
+          - property_type
+          - parent_metro_region
+      - source_system: zillow
+        source_dataset: city_zhvi
+        required_columns:
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+    required_non_null_columns:
+      - location_key
+      - location_name
+      - location_level
+      - state
+
+  - gold_dataset: dim_date
     grain: month_end
+    sources:
+      - source_system: redfin
+        source_dataset: metro_market_tracker
+        required_columns:
+          - period_end
+      - source_system: fred
+        source_dataset: mortgage_rates
+        required_columns:
+          - date
+    atlanta_filters: {}
+    unique_key_columns:
+      - date_key
+    required_non_null_columns:
+      - date_key
+      - month_end
+      - year
+      - month
+
+  - gold_dataset: fact_redfin_metro_monthly
+    grain: location_key_month_end
     sources:
       - source_system: redfin
         source_dataset: metro_market_tracker
@@ -8,7 +61,145 @@ datasets:
           - period_end
           - region
           - property_type
+          - state_code
           - is_seasonally_adjusted
+          - median_sale_price
+          - median_sale_price_yoy
+          - median_dom
+          - inventory
+          - months_of_supply
+          - avg_sale_to_list
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_redfin_county_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: redfin
+        source_dataset: county_market_tracker
+        required_columns:
+          - period_end
+          - region
+          - state_code
+          - property_type
+          - parent_metro_region
+          - is_seasonally_adjusted
+          - median_sale_price
+          - median_sale_price_yoy
+          - median_dom
+          - inventory
+          - months_of_supply
+          - avg_sale_to_list
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_redfin_city_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: redfin
+        source_dataset: city_market_tracker
+        required_columns:
+          - period_end
+          - region
+          - state_code
+          - property_type
+          - parent_metro_region
+          - is_seasonally_adjusted
+          - median_sale_price
+          - median_sale_price_yoy
+          - median_dom
+          - inventory
+          - months_of_supply
+          - avg_sale_to_list
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_redfin_custom_region_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: redfin
+        source_dataset: city_market_tracker
+        required_columns:
+          - period_end
+          - region
+          - state_code
+          - property_type
+          - parent_metro_region
+          - is_seasonally_adjusted
+          - median_sale_price
+          - median_sale_price_yoy
+          - median_dom
+          - inventory
+          - months_of_supply
+          - avg_sale_to_list
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+          - custom_region_id
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - member_city_count
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zhvi_metro_monthly
+    grain: location_key_month_end
+    sources:
       - source_system: zillow
         source_dataset: metro_zhvi
         required_columns:
@@ -17,6 +208,117 @@ datasets:
           - regiontype
           - statename
           - zhvi
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - zhvi
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zhvi_county_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: zillow
+        source_dataset: county_zhvi
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - metro
+          - zhvi
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - zhvi
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zhvi_city_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: zillow
+        source_dataset: city_zhvi
+        required_columns:
+          - period_end
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+          - zhvi
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - zhvi
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zhvi_custom_region_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: zillow
+        source_dataset: city_zhvi
+        required_columns:
+          - period_end
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+          - zhvi
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+          - custom_region_id
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - member_city_count
+      - zhvi
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zori_metro_monthly
+    grain: location_key_month_end
+    sources:
       - source_system: zillow
         source_dataset: metro_zori
         required_columns:
@@ -25,45 +327,6 @@ datasets:
           - regiontype
           - statename
           - zori
-      - source_system: fred
-        source_dataset: mortgage_rates
-        required_columns:
-          - date
-          - value
-    atlanta_filters:
-      redfin_metro_market_tracker:
-        region: "Atlanta, GA metro area"
-        property_type: "All Residential"
-        is_seasonally_adjusted: "true"
-      zillow_metro:
-        regionname: "Atlanta, GA"
-        regiontype: "msa"
-        statename: "GA"
-    unique_key_columns:
-      - month_end
-    required_non_null_columns:
-      - month_end
-      - market_name
-      - market_code
-      - mortgage_rate_monthly_avg
-  - gold_dataset: gold_atl_market_overview_monthly_nsa
-    grain: month_end
-    sources:
-      - source_system: redfin
-        source_dataset: metro_market_tracker
-        required_columns:
-          - period_end
-          - region
-          - property_type
-          - is_seasonally_adjusted
-      - source_system: zillow
-        source_dataset: metro_zhvi
-        required_columns:
-          - period_end
-          - regionname
-          - regiontype
-          - statename
-          - zhvi
       - source_system: zillow
         source_dataset: metro_zori_nsa
         required_columns:
@@ -72,24 +335,164 @@ datasets:
           - regiontype
           - statename
           - zori
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - zori
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zori_county_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: zillow
+        source_dataset: county_zori
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - metro
+          - zori
+      - source_system: zillow
+        source_dataset: county_zori_nsa
+        required_columns:
+          - period_end
+          - regionname
+          - regiontype
+          - statename
+          - metro
+          - zori
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - zori
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zori_city_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: zillow
+        source_dataset: city_zori
+        required_columns:
+          - period_end
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+          - zori
+      - source_system: zillow
+        source_dataset: city_zori_nsa
+        required_columns:
+          - period_end
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+          - zori
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - zori
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_zillow_zori_custom_region_monthly
+    grain: location_key_month_end
+    sources:
+      - source_system: zillow
+        source_dataset: city_zori
+        required_columns:
+          - period_end
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+          - zori
+      - source_system: zillow
+        source_dataset: city_zori_nsa
+        required_columns:
+          - period_end
+          - regionname
+          - countyname
+          - regiontype
+          - statename
+          - metro
+          - zori
+      - source_system: gold
+        source_dataset: dim_location
+        required_columns:
+          - location_key
+          - location_level
+          - location_name
+          - custom_region_id
+    atlanta_filters: {}
+    unique_key_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+    required_non_null_columns:
+      - location_key
+      - month_end
+      - seasonal_adj_flag
+      - member_city_count
+      - zori
+      - _meta_source_system
+      - _meta_source_dataset
+
+  - gold_dataset: fact_fred_mortgage_rates_monthly
+    grain: month_end
+    sources:
       - source_system: fred
         source_dataset: mortgage_rates
         required_columns:
           - date
           - value
-    atlanta_filters:
-      redfin_metro_market_tracker:
-        region: "Atlanta, GA metro area"
-        property_type: "All Residential"
-        is_seasonally_adjusted: "false"
-      zillow_metro:
-        regionname: "Atlanta, GA"
-        regiontype: "msa"
-        statename: "GA"
+    atlanta_filters: {}
     unique_key_columns:
       - month_end
     required_non_null_columns:
       - month_end
-      - market_name
-      - market_code
       - mortgage_rate_monthly_avg
+      - _meta_source_system
+      - _meta_source_dataset

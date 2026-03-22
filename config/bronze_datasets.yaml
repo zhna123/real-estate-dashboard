@@ -47,12 +47,36 @@ datasets:
     raw_dir: data/raw/redfin/metro_market_tracker
     file_pattern: "*.tsv*"
 
+  - source_system: redfin
+    source_dataset: county_market_tracker
+    file_format: tsv
+    raw_dir: data/raw/redfin/county_market_tracker
+    file_pattern: "*.tsv*"
+
   - source_system: fred
     source_dataset: mortgage_rates
     file_format: json
     raw_dir: data/raw/fred/mortgage_rates
     file_pattern: "*.json"
     json_record_path: observations
+
+  - source_system: zillow
+    source_dataset: county_zhvi
+    file_format: csv
+    raw_dir: data/raw/zillow/county_zhvi
+    file_pattern: "*.csv"
+
+  - source_system: zillow
+    source_dataset: county_zori
+    file_format: csv
+    raw_dir: data/raw/zillow/county_zori
+    file_pattern: "*.csv"
+
+  - source_system: zillow
+    source_dataset: county_zori_nsa
+    file_format: csv
+    raw_dir: data/raw/zillow/county_zori_nsa
+    file_pattern: "*.csv"
 
   - source_system: fred
     source_dataset: hpi

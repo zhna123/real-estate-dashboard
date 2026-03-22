@@ -24,6 +24,48 @@ class GoldDatasetConfig:
     required_non_null_columns: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class GoldMetroFocusConfig:
+    name: str
+    state: str
+    redfin_region: str
+    zillow_regionname: str
+    zillow_regiontype: str
+    market_code: str
+
+
+@dataclass(frozen=True)
+class GoldCountyFocusConfig:
+    canonical_county_name: str
+    state: str
+    aliases: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GoldCityFocusConfig:
+    canonical_city_name: str
+    state: str
+    expected_county: str
+
+
+@dataclass(frozen=True)
+class GoldCustomRegionConfig:
+    custom_region_id: str
+    custom_region_name: str
+    definition_version: str
+    member_cities: tuple[str, ...]
+    aggregation_method: str
+
+
+@dataclass(frozen=True)
+class GoldLocationScopeConfig:
+    scope_name: str
+    metro_focus: GoldMetroFocusConfig
+    counties_focus: tuple[GoldCountyFocusConfig, ...]
+    cities_focus: tuple[GoldCityFocusConfig, ...]
+    custom_regions: tuple[GoldCustomRegionConfig, ...]
+
+
 def load_gold_config(config_path: Path) -> list[GoldDatasetConfig]:
     payload = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     datasets = payload.get("datasets", [])
@@ -34,6 +76,31 @@ def load_gold_config(config_path: Path) -> list[GoldDatasetConfig]:
     for index, item in enumerate(datasets):
         validated.append(_validate_dataset_item(item, index))
     return validated
+
+
+def load_gold_location_scope(config_path: Path) -> GoldLocationScopeConfig:
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid gold location scope config: expected a mapping/object.")
+
+    required_keys = ("scope_name", "metro_focus", "counties_focus", "cities_focus", "custom_regions")
+    for key in required_keys:
+        if payload.get(key) is None:
+            raise ValueError(f"Invalid gold location scope config: missing required key '{key}'.")
+
+    scope_name = _validate_scope_non_empty_string(value=payload.get("scope_name"), field_name="scope_name")
+    metro_focus = _validate_metro_focus(payload.get("metro_focus"))
+    counties_focus = _validate_counties_focus(payload.get("counties_focus"))
+    cities_focus = _validate_cities_focus(payload.get("cities_focus"))
+    custom_regions = _validate_custom_regions(payload.get("custom_regions"))
+
+    return GoldLocationScopeConfig(
+        scope_name=scope_name,
+        metro_focus=metro_focus,
+        counties_focus=tuple(counties_focus),
+        cities_focus=tuple(cities_focus),
+        custom_regions=tuple(custom_regions),
+    )
 
 
 def _validate_dataset_item(item: object, index: int) -> GoldDatasetConfig:
@@ -255,4 +322,152 @@ def _validate_score_thresholds(*, value: object, index: int, dataset_name: objec
             )
         validated[threshold_name.strip()] = float(threshold_value)
 
+    return validated
+
+
+def _validate_scope_non_empty_string(*, value: object, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Invalid gold location scope config: '{field_name}' must be a non-empty string.")
+    return value.strip()
+
+
+def _validate_scope_mapping(*, value: object, field_name: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"Invalid gold location scope config: '{field_name}' must be an object/mapping.")
+    return value
+
+
+def _validate_scope_list(*, value: object, field_name: str) -> list[dict]:
+    if not isinstance(value, list):
+        raise ValueError(f"Invalid gold location scope config: '{field_name}' must be a list.")
+    if not value:
+        raise ValueError(f"Invalid gold location scope config: '{field_name}' must not be empty.")
+    validated: list[dict] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"Invalid gold location scope config: '{field_name}[{index}]' must be an object/mapping."
+            )
+        validated.append(item)
+    return validated
+
+
+def _validate_metro_focus(value: object) -> GoldMetroFocusConfig:
+    mapping = _validate_scope_mapping(value=value, field_name="metro_focus")
+    required_fields = ("name", "state", "redfin_region", "zillow_regionname", "zillow_regiontype", "market_code")
+    validated: dict[str, str] = {}
+    for field_name in required_fields:
+        validated[field_name] = _validate_scope_non_empty_string(
+            value=mapping.get(field_name),
+            field_name=f"metro_focus.{field_name}",
+        )
+    return GoldMetroFocusConfig(**validated)
+
+
+def _validate_counties_focus(value: object) -> list[GoldCountyFocusConfig]:
+    items = _validate_scope_list(value=value, field_name="counties_focus")
+    validated: list[GoldCountyFocusConfig] = []
+    for index, item in enumerate(items):
+        canonical_county_name = _validate_scope_non_empty_string(
+            value=item.get("canonical_county_name"),
+            field_name=f"counties_focus[{index}].canonical_county_name",
+        )
+        state = _validate_scope_non_empty_string(
+            value=item.get("state"),
+            field_name=f"counties_focus[{index}].state",
+        )
+        aliases = item.get("aliases")
+        if not isinstance(aliases, list) or not aliases:
+            raise ValueError(
+                f"Invalid gold location scope config: 'counties_focus[{index}].aliases' must be a non-empty list."
+            )
+        cleaned_aliases: list[str] = []
+        for alias_index, alias in enumerate(aliases):
+            cleaned_aliases.append(
+                _validate_scope_non_empty_string(
+                    value=alias,
+                    field_name=f"counties_focus[{index}].aliases[{alias_index}]",
+                )
+            )
+
+        validated.append(
+            GoldCountyFocusConfig(
+                canonical_county_name=canonical_county_name,
+                state=state,
+                aliases=tuple(cleaned_aliases),
+            )
+        )
+    return validated
+
+
+def _validate_cities_focus(value: object) -> list[GoldCityFocusConfig]:
+    items = _validate_scope_list(value=value, field_name="cities_focus")
+    validated: list[GoldCityFocusConfig] = []
+    for index, item in enumerate(items):
+        validated.append(
+            GoldCityFocusConfig(
+                canonical_city_name=_validate_scope_non_empty_string(
+                    value=item.get("canonical_city_name"),
+                    field_name=f"cities_focus[{index}].canonical_city_name",
+                ),
+                state=_validate_scope_non_empty_string(
+                    value=item.get("state"),
+                    field_name=f"cities_focus[{index}].state",
+                ),
+                expected_county=_validate_scope_non_empty_string(
+                    value=item.get("expected_county"),
+                    field_name=f"cities_focus[{index}].expected_county",
+                ),
+            )
+        )
+    return validated
+
+
+def _validate_custom_regions(value: object) -> list[GoldCustomRegionConfig]:
+    items = _validate_scope_list(value=value, field_name="custom_regions")
+    validated: list[GoldCustomRegionConfig] = []
+    for index, item in enumerate(items):
+        member_cities = item.get("member_cities")
+        if not isinstance(member_cities, list) or not member_cities:
+            raise ValueError(
+                f"Invalid gold location scope config: 'custom_regions[{index}].member_cities' "
+                "must be a non-empty list."
+            )
+        cleaned_member_cities: list[str] = []
+        for member_index, city_name in enumerate(member_cities):
+            cleaned_member_cities.append(
+                _validate_scope_non_empty_string(
+                    value=city_name,
+                    field_name=f"custom_regions[{index}].member_cities[{member_index}]",
+                )
+            )
+
+        aggregation_method = _validate_scope_non_empty_string(
+            value=item.get("aggregation_method"),
+            field_name=f"custom_regions[{index}].aggregation_method",
+        )
+        if aggregation_method != "city_mean":
+            raise ValueError(
+                f"Invalid gold location scope config: 'custom_regions[{index}].aggregation_method' "
+                "must be 'city_mean'."
+            )
+
+        validated.append(
+            GoldCustomRegionConfig(
+                custom_region_id=_validate_scope_non_empty_string(
+                    value=item.get("custom_region_id"),
+                    field_name=f"custom_regions[{index}].custom_region_id",
+                ),
+                custom_region_name=_validate_scope_non_empty_string(
+                    value=item.get("custom_region_name"),
+                    field_name=f"custom_regions[{index}].custom_region_name",
+                ),
+                definition_version=_validate_scope_non_empty_string(
+                    value=item.get("definition_version"),
+                    field_name=f"custom_regions[{index}].definition_version",
+                ),
+                member_cities=tuple(cleaned_member_cities),
+                aggregation_method=aggregation_method,
+            )
+        )
     return validated

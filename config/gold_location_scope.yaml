@@ -1,0 +1,64 @@
+scope_name: atlanta_hierarchy_v1
+
+metro_focus:
+  name: Atlanta Metro
+  state: GA
+  redfin_region: Atlanta, GA metro area
+  zillow_regionname: Atlanta, GA
+  zillow_regiontype: msa
+  market_code: "12060"
+
+counties_focus:
+  - canonical_county_name: Gwinnett County
+    state: GA
+    aliases:
+      - Gwinnett County
+      - Gwinnett County, GA
+      - gwinnett county
+  - canonical_county_name: Forsyth County
+    state: GA
+    aliases:
+      - Forsyth County
+      - Forsyth County, GA
+      - forsyth county
+  - canonical_county_name: North Fulton
+    state: GA
+    aliases:
+      - North Fulton
+      - north fulton
+
+cities_focus:
+  - canonical_city_name: Alpharetta
+    state: GA
+    expected_county: North Fulton
+  - canonical_city_name: Johns Creek
+    state: GA
+    expected_county: North Fulton
+  - canonical_city_name: Duluth
+    state: GA
+    expected_county: Gwinnett County
+  - canonical_city_name: Suwanee
+    state: GA
+    expected_county: Gwinnett County
+  - canonical_city_name: Sugar Hill
+    state: GA
+    expected_county: Gwinnett County
+  - canonical_city_name: Buford
+    state: GA
+    expected_county: Gwinnett County
+  - canonical_city_name: Cumming
+    state: GA
+    expected_county: Forsyth County
+
+custom_regions:
+  - custom_region_id: north_fulton
+    custom_region_name: North Fulton
+    definition_version: "2026-03-21"
+    member_cities:
+      - Alpharetta
+      - Johns Creek
+      - Milton
+      - Roswell
+      - Sandy Springs
+      - Mountain Park
+    aggregation_method: city_mean

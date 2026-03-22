@@ -90,6 +90,40 @@ class SilverPipelineTests(unittest.TestCase):
 
 
 class SilverConfigValidationTests(unittest.TestCase):
+    def test_project_config_includes_county_datasets_with_expected_fields(self) -> None:
+        config_path = ROOT / "config" / "silver_datasets.yaml"
+        loaded = load_silver_config(config_path)
+        by_dataset = {dataset.source_dataset: dataset for dataset in loaded}
+
+        self.assertIn("county_market_tracker", by_dataset)
+        self.assertIn("county_zhvi", by_dataset)
+        self.assertIn("county_zori", by_dataset)
+        self.assertIn("county_zori_nsa", by_dataset)
+
+        redfin_county = by_dataset["county_market_tracker"]
+        self.assertEqual("redfin", redfin_county.source_system)
+        self.assertEqual("none", redfin_county.reshape.operation)
+        self.assertIn("period_end", redfin_county.unique_key_columns)
+        self.assertIn("is_seasonally_adjusted", redfin_county.unique_key_columns)
+
+        zillow_county_zhvi = by_dataset["county_zhvi"]
+        self.assertEqual("zillow", zillow_county_zhvi.source_system)
+        self.assertEqual("melt", zillow_county_zhvi.reshape.operation)
+        self.assertEqual("period_end", zillow_county_zhvi.reshape.var_name)
+        self.assertEqual("zhvi", zillow_county_zhvi.reshape.value_name)
+
+        zillow_county_zori = by_dataset["county_zori"]
+        self.assertEqual("melt", zillow_county_zori.reshape.operation)
+        self.assertEqual("zori", zillow_county_zori.reshape.value_name)
+
+        zillow_county_zori_nsa = by_dataset["county_zori_nsa"]
+        self.assertEqual("melt", zillow_county_zori_nsa.reshape.operation)
+        self.assertEqual("zori", zillow_county_zori_nsa.reshape.value_name)
+        self.assertEqual(
+            r"^[0-9]{4}_[0-9]{2}_[0-9]{2}$",
+            zillow_county_zori_nsa.reshape.value_vars_pattern,
+        )
+
     def test_config_missing_required_field_has_actionable_error(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             config_path = Path(temp_dir) / "silver.yaml"

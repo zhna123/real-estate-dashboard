@@ -16,334 +16,33 @@ from real_estate_dashboard.gold.config_loader import GoldDatasetConfig, GoldSour
 from real_estate_dashboard.gold.transforms import run_gold_transforms
 
 
-def _dataset_config_for_market(
-    *,
-    gold_dataset: str,
-    zori_source_dataset: str,
-    redfin_is_seasonally_adjusted: str,
-) -> GoldDatasetConfig:
+def _dataset_config(gold_dataset: str, sources: tuple[GoldSourceRef, ...], grain: str = "month_end") -> GoldDatasetConfig:
     return GoldDatasetConfig(
         gold_dataset=gold_dataset,
-        grain="month_end",
-        sources=(
-            GoldSourceRef("redfin", "metro_market_tracker", ("period_end", "region", "property_type", "is_seasonally_adjusted")),
-            GoldSourceRef("zillow", "metro_zhvi", ("period_end", "regionname", "regiontype", "statename", "zhvi")),
-            GoldSourceRef("zillow", zori_source_dataset, ("period_end", "regionname", "regiontype", "statename", "zori")),
-            GoldSourceRef("fred", "mortgage_rates", ("date", "value")),
-        ),
-        atlanta_filters={
-            "redfin_metro_market_tracker": {
-                "region": "Atlanta, GA metro area",
-                "property_type": "All Residential",
-                "is_seasonally_adjusted": redfin_is_seasonally_adjusted,
-            },
-            "zillow_metro": {
-                "regionname": "Atlanta, GA",
-                "regiontype": "msa",
-                "statename": "GA",
-            },
-        },
-    )
-
-
-def _dataset_config() -> GoldDatasetConfig:
-    return _dataset_config_for_market(
-        gold_dataset="gold_atl_market_overview_monthly",
-        zori_source_dataset="metro_zori",
-        redfin_is_seasonally_adjusted="true",
-    )
-
-
-def _dataset_config_nsa() -> GoldDatasetConfig:
-    return _dataset_config_for_market(
-        gold_dataset="gold_atl_market_overview_monthly_nsa",
-        zori_source_dataset="metro_zori_nsa",
-        redfin_is_seasonally_adjusted="false",
-    )
-
-
-def _dataset_config_with_sources(sources: tuple[GoldSourceRef, ...]) -> GoldDatasetConfig:
-    base = _dataset_config()
-    return GoldDatasetConfig(
-        gold_dataset=base.gold_dataset,
-        grain=base.grain,
+        grain=grain,
         sources=sources,
-        atlanta_filters=base.atlanta_filters,
-        unique_key_columns=base.unique_key_columns,
-        required_non_null_columns=base.required_non_null_columns,
+        atlanta_filters={},
     )
 
 
 class GoldTransformTests(unittest.TestCase):
-    def test_atlanta_filters_keep_only_expected_rows(self) -> None:
-        dates = [dt.datetime(2025, 1, 31), dt.datetime(2025, 2, 28)]
-        redfin_rows: list[dict] = []
-        zhvi_rows: list[dict] = []
-        zori_rows: list[dict] = []
-        for i, month_end in enumerate(dates):
-            redfin_rows.extend(
-                [
-                    {
-                        "period_end": month_end,
-                        "region": "Atlanta, GA metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 400000 + i,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 30.0,
-                        "inventory": 100.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    },
-                    {
-                        "period_end": month_end,
-                        "region": "Austin, TX metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 900000,
-                        "median_sale_price_yoy": 0.20,
-                        "median_dom": 10.0,
-                        "inventory": 10.0,
-                        "months_of_supply": 1.0,
-                        "avg_sale_to_list": 1.10,
-                    },
-                ]
-            )
-            zhvi_rows.extend(
-                [
-                    {
-                        "period_end": month_end,
-                        "regionname": "Atlanta, GA",
-                        "regiontype": "msa",
-                        "statename": "GA",
-                        "zhvi": 300000 + i,
-                    },
-                    {
-                        "period_end": month_end,
-                        "regionname": "Austin, TX",
-                        "regiontype": "msa",
-                        "statename": "TX",
-                        "zhvi": 999999,
-                    },
-                ]
-            )
-            zori_rows.extend(
-                [
-                    {
-                        "period_end": month_end,
-                        "regionname": "Atlanta, GA",
-                        "regiontype": "msa",
-                        "statename": "GA",
-                        "zori": 2000 + i,
-                    },
-                    {
-                        "period_end": month_end,
-                        "regionname": "Austin, TX",
-                        "regiontype": "msa",
-                        "statename": "TX",
-                        "zori": 4000,
-                    },
-                ]
-            )
-
-        inputs = {
-            "redfin.metro_market_tracker": pl.DataFrame(redfin_rows),
-            "zillow.metro_zhvi": pl.DataFrame(zhvi_rows),
-            "zillow.metro_zori": pl.DataFrame(zori_rows),
-            "fred.mortgage_rates": pl.DataFrame(
-                [{"date": dates[0], "value": 6.0}, {"date": dates[1], "value": 6.1}]
-            ),
-        }
-
-        result = run_gold_transforms(inputs, _dataset_config())
-
-        self.assertEqual(2, result.height)
-        self.assertTrue(result.get_column("month_end").is_unique().all())
-        self.assertTrue((result.get_column("market_name") == "Atlanta Metro").all())
-
-    def test_mortgage_weekly_to_monthly_average(self) -> None:
-        month = dt.datetime(2025, 1, 31)
-        next_month = dt.datetime(2025, 2, 28)
-        inputs = {
-            "redfin.metro_market_tracker": pl.DataFrame(
-                [
-                    {
-                        "period_end": month,
-                        "region": "Atlanta, GA metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 400000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 30.0,
-                        "inventory": 100.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    },
-                    {
-                        "period_end": next_month,
-                        "region": "Atlanta, GA metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 401000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 31.0,
-                        "inventory": 101.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    },
-                ]
-            ),
-            "zillow.metro_zhvi": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 300000.0},
-                    {"period_end": next_month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 301000.0},
-                ]
-            ),
-            "zillow.metro_zori": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2000.0},
-                    {"period_end": next_month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2005.0},
-                ]
-            ),
-            "fred.mortgage_rates": pl.DataFrame(
-                [
-                    {"date": dt.datetime(2025, 1, 5), "value": 6.0},
-                    {"date": dt.datetime(2025, 1, 20), "value": 8.0},
-                    {"date": dt.datetime(2025, 2, 5), "value": 7.0},
-                ]
-            ),
-        }
-
-        result = run_gold_transforms(inputs, _dataset_config())
-        jan_row = result.filter(pl.col("month_end") == dt.datetime(2025, 1, 31)).row(0, named=True)
-        self.assertAlmostEqual(7.0, jan_row["mortgage_rate_monthly_avg"], places=6)
-        self.assertNotIn("fred_hpi", result.columns)
-        self.assertNotIn("fred_active_listing_count", result.columns)
-
-    def test_one_row_per_month_output_after_joins(self) -> None:
-        dates = [dt.datetime(2025, 1, 31), dt.datetime(2025, 2, 28), dt.datetime(2025, 3, 31)]
-        inputs = {
-            "redfin.metro_market_tracker": pl.DataFrame(
-                [
-                    {
-                        "period_end": d,
-                        "region": "Atlanta, GA metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 400000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 30.0,
-                        "inventory": 100.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    }
-                    for d in dates
-                ]
-            ),
-            "zillow.metro_zhvi": pl.DataFrame(
-                [
-                    {"period_end": d, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 300000.0}
-                    for d in dates
-                ]
-            ),
-            "zillow.metro_zori": pl.DataFrame(
-                [
-                    {"period_end": d, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2000.0}
-                    for d in dates
-                ]
-            ),
-            "fred.mortgage_rates": pl.DataFrame(
-                [
-                    {"date": dt.datetime(2025, 1, 5), "value": 6.0},
-                    {"date": dt.datetime(2025, 1, 15), "value": 7.0},
-                    {"date": dt.datetime(2025, 2, 5), "value": 7.1},
-                    {"date": dt.datetime(2025, 3, 5), "value": 7.2},
-                ]
-            ),
-        }
-
-        result = run_gold_transforms(inputs, _dataset_config())
-        self.assertEqual(3, result.height)
-        self.assertTrue(result.get_column("month_end").is_unique().all())
-
-    def test_heuristic_score_columns_are_not_present(self) -> None:
-        month = dt.datetime(2025, 1, 31)
-        next_month = dt.datetime(2025, 2, 28)
-        inputs = {
-            "redfin.metro_market_tracker": pl.DataFrame(
-                [
-                    {
-                        "period_end": month,
-                        "region": "Atlanta, GA metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 400000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 30.0,
-                        "inventory": 100.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    },
-                    {
-                        "period_end": next_month,
-                        "region": "Atlanta, GA metro area",
-                        "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 401000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 31.0,
-                        "inventory": 101.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    },
-                ]
-            ),
-            "zillow.metro_zhvi": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 300000.0},
-                    {"period_end": next_month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 301000.0},
-                ]
-            ),
-            "zillow.metro_zori": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2000.0},
-                    {"period_end": next_month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2005.0},
-                ]
-            ),
-            "fred.mortgage_rates": pl.DataFrame(
-                [
-                    {"date": dt.datetime(2025, 1, 5), "value": 6.0},
-                    {"date": dt.datetime(2025, 2, 5), "value": 7.0},
-                ]
-            ),
-        }
-        result = run_gold_transforms(inputs, _dataset_config())
-        self.assertNotIn("score_inventory_component", result.columns)
-        self.assertNotIn("score_supply_component", result.columns)
-        self.assertNotIn("score_price_component", result.columns)
-        self.assertNotIn("score_dom_component", result.columns)
-        self.assertNotIn("score_rate_component", result.columns)
-        self.assertNotIn("buyer_favorability_index", result.columns)
-        self.assertNotIn("buyer_favorability_label", result.columns)
-        self.assertNotIn("buyer_favorability_trend_3m", result.columns)
-
-    def test_supports_zori_nsa_source_key_from_config(self) -> None:
-        month = dt.datetime(2025, 1, 31)
-        next_month = dt.datetime(2025, 2, 28)
-        dataset_config = _dataset_config_with_sources(
+    def test_redfin_fact_outputs_sa_and_nsa_rows(self) -> None:
+        dataset_config = _dataset_config(
+            "fact_redfin_metro_monthly",
             (
-                GoldSourceRef("redfin", "metro_market_tracker", ("period_end", "region", "property_type", "is_seasonally_adjusted")),
-                GoldSourceRef("zillow", "metro_zhvi", ("period_end", "regionname", "regiontype", "statename", "zhvi")),
-                GoldSourceRef("zillow", "metro_zori_nsa", ("period_end", "regionname", "regiontype", "statename", "zori")),
-                GoldSourceRef("fred", "mortgage_rates", ("date", "value")),
-            )
+                GoldSourceRef("redfin", "metro_market_tracker", ("period_end", "is_seasonally_adjusted", "region", "state_code", "property_type")),
+                GoldSourceRef("gold", "dim_location", ("location_key", "location_level", "location_name")),
+            ),
+            grain="location_key_month_end",
         )
+        month = dt.datetime(2025, 1, 31)
         inputs = {
             "redfin.metro_market_tracker": pl.DataFrame(
                 [
                     {
                         "period_end": month,
                         "region": "Atlanta, GA metro area",
+                        "state_code": "GA",
                         "property_type": "All Residential",
                         "is_seasonally_adjusted": "true",
                         "median_sale_price": 400000.0,
@@ -354,150 +53,406 @@ class GoldTransformTests(unittest.TestCase):
                         "avg_sale_to_list": 0.99,
                     },
                     {
-                        "period_end": next_month,
+                        "period_end": month,
                         "region": "Atlanta, GA metro area",
+                        "state_code": "GA",
                         "property_type": "All Residential",
-                        "is_seasonally_adjusted": "true",
-                        "median_sale_price": 401000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 31.0,
-                        "inventory": 101.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
+                        "is_seasonally_adjusted": "false",
+                        "median_sale_price": 900000.0,
+                        "median_sale_price_yoy": 0.80,
+                        "median_dom": 5.0,
+                        "inventory": 5.0,
+                        "months_of_supply": 0.5,
+                        "avg_sale_to_list": 1.2,
                     },
                 ]
             ),
-            "zillow.metro_zhvi": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 300000.0},
-                    {"period_end": next_month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 301000.0},
-                ]
-            ),
-            "zillow.metro_zori_nsa": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2000.0},
-                    {"period_end": next_month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2005.0},
-                ]
-            ),
-            "fred.mortgage_rates": pl.DataFrame(
-                [
-                    {"date": dt.datetime(2025, 1, 5), "value": 6.0},
-                    {"date": dt.datetime(2025, 2, 5), "value": 7.0},
-                ]
+            "gold.dim_location": pl.DataFrame(
+                {
+                    "location_key": ["metro|ga|atlanta metro"],
+                    "location_level": ["metro"],
+                    "location_name": ["Atlanta Metro"],
+                    "state": ["GA"],
+                    "market_code": ["12060"],
+                    "parent_metro_key": [None],
+                    "parent_county_key": [None],
+                    "custom_region_id": [None],
+                    "custom_region_name": [None],
+                    "is_focus_location": [True],
+                }
             ),
         }
 
         result = run_gold_transforms(inputs, dataset_config)
         self.assertEqual(2, result.height)
-        self.assertIn("zori", result.columns)
+        by_flag = {row["seasonal_adj_flag"]: row for row in result.iter_rows(named=True)}
+        self.assertEqual({"SA", "NSA"}, set(by_flag.keys()))
+        self.assertAlmostEqual(400000.0, by_flag["SA"]["median_sale_price"], places=6)
+        self.assertAlmostEqual(900000.0, by_flag["NSA"]["median_sale_price"], places=6)
 
-    def test_raises_on_ambiguous_zori_source_mapping(self) -> None:
-        ambiguous_sources = (
-            GoldSourceRef("redfin", "metro_market_tracker", ("period_end", "region", "property_type", "is_seasonally_adjusted")),
-            GoldSourceRef("zillow", "metro_zhvi", ("period_end", "regionname", "regiontype", "statename", "zhvi")),
-            GoldSourceRef("zillow", "metro_zori", ("period_end", "regionname", "regiontype", "statename", "zori")),
-            GoldSourceRef("zillow", "metro_zori_nsa", ("period_end", "regionname", "regiontype", "statename", "zori")),
-            GoldSourceRef("fred", "mortgage_rates", ("date", "value")),
+    def test_redfin_fact_normalizes_mixed_case_seasonality_values(self) -> None:
+        dataset_config = _dataset_config(
+            "fact_redfin_metro_monthly",
+            (
+                GoldSourceRef("redfin", "metro_market_tracker", ("period_end", "is_seasonally_adjusted", "region", "state_code", "property_type")),
+                GoldSourceRef("gold", "dim_location", ("location_key", "location_level", "location_name")),
+            ),
+            grain="location_key_month_end",
         )
-        dataset_config = _dataset_config_with_sources(ambiguous_sources)
-
-        with self.assertRaisesRegex(
-            ValueError,
-            "ambiguous source role 'zillow.metro_zori'",
-        ):
-            run_gold_transforms(inputs={}, dataset_config=dataset_config)
-
-    def test_raises_on_missing_required_source_role_resolution(self) -> None:
-        missing_mortgage_sources = (
-            GoldSourceRef("redfin", "metro_market_tracker", ("period_end", "region", "property_type", "is_seasonally_adjusted")),
-            GoldSourceRef("zillow", "metro_zhvi", ("period_end", "regionname", "regiontype", "statename", "zhvi")),
-            GoldSourceRef("zillow", "metro_zori", ("period_end", "regionname", "regiontype", "statename", "zori")),
-        )
-        dataset_config = _dataset_config_with_sources(missing_mortgage_sources)
-
-        with self.assertRaisesRegex(
-            ValueError,
-            "missing required source role 'fred.mortgage_rates'",
-        ):
-            run_gold_transforms(inputs={}, dataset_config=dataset_config)
-
-    def test_nsa_config_fails_when_only_sa_zori_input_is_present(self) -> None:
         month = dt.datetime(2025, 1, 31)
-        dataset_config = _dataset_config_nsa()
         inputs = {
             "redfin.metro_market_tracker": pl.DataFrame(
                 [
                     {
                         "period_end": month,
                         "region": "Atlanta, GA metro area",
+                        "state_code": "GA",
+                        "property_type": "All Residential",
+                        "is_seasonally_adjusted": "TRUE",
+                        "median_sale_price": 400000.0,
+                        "median_sale_price_yoy": 0.02,
+                        "median_dom": 30.0,
+                        "inventory": 100.0,
+                        "months_of_supply": 3.0,
+                        "avg_sale_to_list": 0.99,
+                    },
+                    {
+                        "period_end": month,
+                        "region": "Atlanta, GA metro area",
+                        "state_code": "GA",
                         "property_type": "All Residential",
                         "is_seasonally_adjusted": "false",
-                        "median_sale_price": 400000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 30.0,
-                        "inventory": 100.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
-                    }
+                        "median_sale_price": 450000.0,
+                        "median_sale_price_yoy": 0.05,
+                        "median_dom": 35.0,
+                        "inventory": 110.0,
+                        "months_of_supply": 4.0,
+                        "avg_sale_to_list": 0.97,
+                    },
                 ]
             ),
-            "zillow.metro_zhvi": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 300000.0}
-                ]
+            "gold.dim_location": pl.DataFrame(
+                {
+                    "location_key": ["metro|ga|atlanta metro"],
+                    "location_level": ["metro"],
+                    "location_name": ["Atlanta Metro"],
+                    "state": ["GA"],
+                    "market_code": ["12060"],
+                    "parent_metro_key": [None],
+                    "parent_county_key": [None],
+                    "custom_region_id": [None],
+                    "custom_region_name": [None],
+                    "is_focus_location": [True],
+                }
             ),
-            "zillow.metro_zori": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2000.0}
-                ]
-            ),
-            "fred.mortgage_rates": pl.DataFrame([{"date": month, "value": 6.0}]),
         }
 
-        with self.assertRaisesRegex(
-            ValueError,
-            "Missing required input dataframe: zillow.metro_zori_nsa",
-        ):
-            run_gold_transforms(inputs, dataset_config)
+        result = run_gold_transforms(inputs, dataset_config)
+        by_flag = {row["seasonal_adj_flag"]: row for row in result.iter_rows(named=True)}
+        self.assertEqual({"SA", "NSA"}, set(by_flag.keys()))
+        self.assertAlmostEqual(400000.0, by_flag["SA"]["median_sale_price"], places=6)
+        self.assertAlmostEqual(450000.0, by_flag["NSA"]["median_sale_price"], places=6)
 
-    def test_nsa_redfin_filter_fails_fast_when_only_sa_rows_exist(self) -> None:
+    def test_custom_region_fact_aggregates_configured_member_cities_only(self) -> None:
+        dataset_config = _dataset_config(
+            "fact_zillow_zori_custom_region_monthly",
+            (
+                GoldSourceRef("zillow", "city_zori", ("period_end", "regionname", "regiontype", "statename", "metro", "zori")),
+                GoldSourceRef("zillow", "city_zori_nsa", ("period_end", "regionname", "regiontype", "statename", "metro", "zori")),
+                GoldSourceRef("gold", "dim_location", ("location_key", "location_level", "location_name", "custom_region_id")),
+            ),
+            grain="location_key_month_end",
+        )
         month = dt.datetime(2025, 1, 31)
-        dataset_config = _dataset_config_nsa()
         inputs = {
-            "redfin.metro_market_tracker": pl.DataFrame(
+            "zillow.city_zori": pl.DataFrame(
                 [
                     {
                         "period_end": month,
-                        "region": "Atlanta, GA metro area",
+                        "regionname": "Alpharetta",
+                        "countyname": "Fulton County",
+                        "regiontype": "city",
+                        "statename": "GA",
+                        "metro": "Atlanta-Sandy Springs-Alpharetta, GA",
+                        "zori": 2200.0,
+                    },
+                    {
+                        "period_end": month,
+                        "regionname": "Johns Creek",
+                        "countyname": "Fulton County",
+                        "regiontype": "city",
+                        "statename": "GA",
+                        "metro": "Atlanta-Sandy Springs-Alpharetta, GA",
+                        "zori": 2300.0,
+                    },
+                    {
+                        "period_end": month,
+                        "regionname": "Duluth",
+                        "countyname": "Gwinnett County",
+                        "regiontype": "city",
+                        "statename": "GA",
+                        "metro": "Atlanta-Sandy Springs-Alpharetta, GA",
+                        "zori": 1800.0,
+                    },
+                ]
+            ),
+            "zillow.city_zori_nsa": pl.DataFrame(
+                [
+                    {
+                        "period_end": month,
+                        "regionname": "Alpharetta",
+                        "countyname": "Fulton County",
+                        "regiontype": "city",
+                        "statename": "GA",
+                        "metro": "Atlanta-Sandy Springs-Alpharetta, GA",
+                        "zori": 2100.0,
+                    },
+                    {
+                        "period_end": month,
+                        "regionname": "Johns Creek",
+                        "countyname": "Fulton County",
+                        "regiontype": "city",
+                        "statename": "GA",
+                        "metro": "Atlanta-Sandy Springs-Alpharetta, GA",
+                        "zori": 2200.0,
+                    },
+                ]
+            ),
+            "gold.dim_location": pl.DataFrame(
+                {
+                    "location_key": [
+                        "city_county|ga|alpharetta|fulton",
+                        "city_county|ga|johns creek|fulton",
+                        "city_county|ga|duluth|gwinnett",
+                        "custom_region|ga|north fulton",
+                    ],
+                    "location_level": ["city_county", "city_county", "city_county", "custom_region"],
+                    "hierarchy_level": ["city_county", "city_county", "city_county", "region"],
+                    "location_name": ["Alpharetta", "Johns Creek", "Duluth", "North Fulton"],
+                    "state": ["GA", "GA", "GA", "GA"],
+                    "market_code": [None, None, None, None],
+                    "parent_metro_key": ["metro|ga|atlanta metro"] * 4,
+                    "parent_county_key": [None, None, None, None],
+                    "city_name": ["Alpharetta", "Johns Creek", "Duluth", None],
+                    "county_name": ["Fulton", "Fulton", "Gwinnett", None],
+                    "city_county_key": ["Alpharetta|Fulton", "Johns Creek|Fulton", "Duluth|Gwinnett", None],
+                    "display_name": ["Alpharetta (Fulton)", "Johns Creek (Fulton)", "Duluth (Gwinnett)", "North Fulton"],
+                    "custom_region_id": ["north_fulton", "north_fulton", None, "north_fulton"],
+                    "custom_region_name": ["North Fulton", "North Fulton", None, "North Fulton"],
+                    "is_focus_location": [True, True, True, True],
+                }
+            ),
+        }
+
+        result = run_gold_transforms(inputs, dataset_config)
+        self.assertEqual(2, result.height)
+        by_flag = {row["seasonal_adj_flag"]: row for row in result.iter_rows(named=True)}
+        self.assertEqual({"SA", "NSA"}, set(by_flag.keys()))
+        self.assertEqual("custom_region|ga|north fulton", by_flag["SA"]["location_key"])
+        self.assertEqual(2, by_flag["SA"]["member_city_count"])
+        self.assertAlmostEqual((2200.0 + 2300.0) / 2.0, by_flag["SA"]["zori"], places=6)
+        self.assertEqual(2, by_flag["NSA"]["member_city_count"])
+        self.assertAlmostEqual((2100.0 + 2200.0) / 2.0, by_flag["NSA"]["zori"], places=6)
+
+    def test_overview_dataset_is_not_supported_in_gold_transforms(self) -> None:
+        dataset_config = _dataset_config(
+            "gold_atl_market_overview_monthly",
+            (GoldSourceRef("gold", "fact_redfin_metro_monthly", ("month_end",)),),
+        )
+        with self.assertRaisesRegex(ValueError, "Unsupported gold dataset transform"):
+            run_gold_transforms({}, dataset_config)
+
+    def test_dim_location_contains_focus_levels_and_unique_location_key(self) -> None:
+        dataset_config = _dataset_config(
+            "dim_location",
+            (
+                GoldSourceRef("redfin", "metro_market_tracker", ("region", "state_code", "property_type")),
+                GoldSourceRef("redfin", "county_market_tracker", ("region", "state_code", "property_type", "parent_metro_region")),
+                GoldSourceRef("zillow", "city_zhvi", ("regionname", "countyname", "regiontype", "statename", "metro")),
+            ),
+            grain="location_key",
+        )
+        inputs = {
+            "redfin.metro_market_tracker": pl.DataFrame(
+                {
+                    "region": ["Atlanta, GA metro area"],
+                    "state_code": ["GA"],
+                    "property_type": ["All Residential"],
+                }
+            ),
+            "redfin.county_market_tracker": pl.DataFrame(
+                {
+                    "region": ["Gwinnett County, GA", "Forsyth County, GA"],
+                    "state_code": ["GA", "GA"],
+                    "property_type": ["All Residential", "All Residential"],
+                    "parent_metro_region": ["Atlanta, GA metro area", "Atlanta, GA metro area"],
+                }
+            ),
+            "zillow.city_zhvi": pl.DataFrame(
+                {
+                    "regionname": ["Alpharetta", "Duluth", "Cumming"],
+                    "countyname": ["Fulton County", "Gwinnett County", "Forsyth County"],
+                    "regiontype": ["city", "city", "city"],
+                    "statename": ["GA", "GA", "GA"],
+                    "metro": ["Atlanta, GA", "Atlanta, GA", "Atlanta, GA"],
+                }
+            ),
+        }
+
+        result = run_gold_transforms(inputs, dataset_config)
+        self.assertTrue(result.get_column("location_key").is_unique().all())
+        self.assertEqual({"metro", "county", "city_county", "custom_region"}, set(result.get_column("location_level").unique()))
+
+    def test_dim_location_hierarchy_links_are_present(self) -> None:
+        dataset_config = _dataset_config(
+            "dim_location",
+            (
+                GoldSourceRef("redfin", "metro_market_tracker", ("region", "state_code", "property_type")),
+                GoldSourceRef("redfin", "county_market_tracker", ("region", "state_code", "property_type", "parent_metro_region")),
+                GoldSourceRef("zillow", "city_zhvi", ("regionname", "countyname", "regiontype", "statename", "metro")),
+            ),
+            grain="location_key",
+        )
+        inputs = {
+            "redfin.metro_market_tracker": pl.DataFrame(
+                {"region": ["Atlanta, GA metro area"], "state_code": ["GA"], "property_type": ["All Residential"]}
+            ),
+            "redfin.county_market_tracker": pl.DataFrame(
+                {
+                    "region": ["Gwinnett County, GA", "Forsyth County, GA", "North Fulton"],
+                    "state_code": ["GA", "GA", "GA"],
+                    "property_type": ["All Residential", "All Residential", "All Residential"],
+                    "parent_metro_region": ["Atlanta, GA metro area", "Atlanta, GA metro area", "Atlanta, GA metro area"],
+                }
+            ),
+            "zillow.city_zhvi": pl.DataFrame(
+                {
+                    "regionname": ["Alpharetta", "Duluth", "Cumming", "Buford"],
+                    "countyname": ["Fulton County", "Gwinnett County", "Forsyth County", "Hall County"],
+                    "regiontype": ["city", "city", "city", "city"],
+                    "statename": ["GA", "GA", "GA", "GA"],
+                    "metro": ["Atlanta, GA", "Atlanta, GA", "Atlanta, GA", "Atlanta, GA"],
+                }
+            ),
+        }
+
+        result = run_gold_transforms(inputs, dataset_config)
+        metro_key = result.filter(pl.col("location_level") == "metro").row(0, named=True)["location_key"]
+
+        county_rows = result.filter(pl.col("location_level") == "county")
+        self.assertTrue((county_rows.get_column("parent_metro_key") == metro_key).all())
+        self.assertGreaterEqual(county_rows.height, 2)
+
+        city_rows = result.filter(pl.col("location_level") == "city_county")
+        self.assertTrue(city_rows.get_column("parent_metro_key").is_not_null().all())
+        self.assertGreaterEqual(city_rows.height, 4)
+        self.assertIn("North Fulton", result.filter(pl.col("location_level") == "custom_region").get_column("location_name").to_list())
+
+    def test_redfin_fact_schema_includes_keys_metrics_and_meta(self) -> None:
+        dataset_config = _dataset_config(
+            "fact_redfin_city_monthly",
+            (
+                GoldSourceRef("redfin", "city_market_tracker", ("period_end", "region", "state_code", "property_type", "parent_metro_region", "is_seasonally_adjusted")),
+                GoldSourceRef("gold", "dim_location", ("location_key", "location_level", "location_name")),
+            ),
+            grain="location_key_month_end",
+        )
+        month = dt.datetime(2025, 1, 31)
+        inputs = {
+            "redfin.city_market_tracker": pl.DataFrame(
+                [
+                    {
+                        "period_end": month,
+                        "region": "Alpharetta",
+                        "state_code": "GA",
                         "property_type": "All Residential",
+                        "parent_metro_region": "Atlanta, GA metro area",
                         "is_seasonally_adjusted": "true",
-                        "median_sale_price": 400000.0,
-                        "median_sale_price_yoy": 0.02,
-                        "median_dom": 30.0,
-                        "inventory": 100.0,
-                        "months_of_supply": 3.0,
-                        "avg_sale_to_list": 0.99,
+                        "median_sale_price": 550000.0,
+                        "median_sale_price_yoy": 0.05,
+                        "median_dom": 25.0,
+                        "inventory": 60.0,
+                        "months_of_supply": 2.0,
+                        "avg_sale_to_list": 1.01,
                     }
                 ]
             ),
-            "zillow.metro_zhvi": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zhvi": 300000.0}
-                ]
+            "gold.dim_location": pl.DataFrame(
+                {
+                    "location_key": ["city_county|ga|alpharetta|north fulton"],
+                    "location_level": ["city_county"],
+                    "hierarchy_level": ["city_county"],
+                    "location_name": ["Alpharetta"],
+                    "state": ["GA"],
+                    "market_code": [None],
+                    "parent_metro_key": ["metro|ga|atlanta metro"],
+                    "parent_county_key": ["county|ga|north fulton"],
+                    "city_name": ["Alpharetta"],
+                    "county_name": ["North Fulton"],
+                    "city_county_key": ["Alpharetta|North Fulton"],
+                    "display_name": ["Alpharetta (North Fulton)"],
+                    "custom_region_id": ["north_fulton"],
+                    "custom_region_name": ["North Fulton"],
+                    "is_focus_location": [True],
+                }
             ),
-            "zillow.metro_zori_nsa": pl.DataFrame(
-                [
-                    {"period_end": month, "regionname": "Atlanta, GA", "regiontype": "msa", "statename": "GA", "zori": 2000.0}
-                ]
-            ),
-            "fred.mortgage_rates": pl.DataFrame([{"date": month, "value": 6.0}]),
         }
 
-        with self.assertRaisesRegex(
-            ValueError,
-            "Redfin Atlanta filter returned zero rows for metro_market_tracker.",
+        result = run_gold_transforms(inputs, dataset_config)
+        for column_name in (
+            "location_key",
+            "month_end",
+            "seasonal_adj_flag",
+            "median_sale_price",
+            "median_sale_price_yoy",
+            "median_dom",
+            "inventory",
+            "months_of_supply",
+            "avg_sale_to_list",
+            "_meta_source_system",
+            "_meta_source_dataset",
         ):
-            run_gold_transforms(inputs, dataset_config)
+            self.assertIn(column_name, result.columns)
+        duplicate_count = (
+            result.group_by(["location_key", "month_end", "seasonal_adj_flag"])
+            .len()
+            .filter(pl.col("len") > 1)
+            .height
+        )
+        self.assertEqual(0, duplicate_count)
+
+    def test_dim_date_has_one_row_per_month_and_expected_keys(self) -> None:
+        dataset_config = _dataset_config(
+            "dim_date",
+            (
+                GoldSourceRef("redfin", "metro_market_tracker", ("period_end",)),
+                GoldSourceRef("fred", "mortgage_rates", ("date",)),
+            ),
+        )
+        inputs = {
+            "redfin.metro_market_tracker": pl.DataFrame(
+                {
+                    "period_end": [
+                        dt.datetime(2025, 1, 15),
+                        dt.datetime(2025, 1, 31),
+                        dt.datetime(2025, 2, 28),
+                    ]
+                }
+            ),
+            "fred.mortgage_rates": pl.DataFrame(
+                {
+                    "date": [
+                        dt.datetime(2025, 1, 5),
+                        dt.datetime(2025, 2, 5),
+                        dt.datetime(2025, 3, 5),
+                    ]
+                }
+            ),
+        }
+
+        result = run_gold_transforms(inputs, dataset_config)
+        self.assertTrue(result.get_column("month_end").is_unique().all())
+        self.assertEqual([202501, 202502, 202503], result.get_column("date_key").to_list())
 
 
 if __name__ == "__main__":

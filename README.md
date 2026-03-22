@@ -1,100 +1,92 @@
 # Real Estate Dashboard
 
-Data pipeline project for collecting real-estate related raw data and:
-1. build bronze-layer parquet outputs.
-2. WIP
+Layered real-estate data pipeline (raw -> bronze -> silver -> gold) built with Python + Polars.
+
+Current focus:
+- Atlanta market analytics with hierarchical location modeling.
+- Reusable monthly fact tables by source and location level.
 
 ## Setup
 
-From the repo root:
+From repo root:
 
 ```bash
 poetry install
+```
+
+Python requirement is defined in [`pyproject.toml`](pyproject.toml) (`>=3.11,<3.12`).
+
+## Project Layout
+
+```text
+config/                         # dataset and scope configs
+data/
+  raw/                          # source snapshots (manual + FRED extraction)
+  bronze/                       # normalized raw parquet partitions
+  silver/                       # cleaned/reshaped parquet partitions
+  gold/                         # dimensional + fact outputs
+  logs/                         # bronze/silver/gold run logs
+src/real_estate_dashboard/
+  extract/fred/                 # FRED extraction
+  bronze/                       # bronze pipeline
+  silver/                       # silver pipeline
+  gold/                         # gold transforms, validation, runner
+tests/                          # unit tests
 ```
 
 ## Raw Data Ingestion
 
 ### FRED (automated)
 
-Set your API key in `.env`:
+Set API key in `.env`:
 
 ```bash
 FRED_API_KEY=your_api_key_here
 ```
 
-Run extraction:
+Run:
 
 ```bash
 PYTHONPATH=src poetry run python -m real_estate_dashboard.extract.fred.fetch_fred_series
 ```
 
-This writes raw JSON snapshots to:
+Writes JSON snapshots to:
 
 ```text
 data/raw/fred/<dataset>/snapshot_date=YYYY-MM-DD/
 ```
 
-### Zillow and Redfin (manual for now)
+### Zillow / Redfin (manual)
 
-Place downloaded files under:
+Place files under configured raw directories (see [`config/bronze_datasets.yaml`](config/bronze_datasets.yaml)).
 
-```text
-data/raw/zillow/city_zori/snapshot_date=YYYY-MM-DD/
-data/raw/zillow/city_zori_nsa/snapshot_date=YYYY-MM-DD/
-data/raw/zillow/metro_zori/snapshot_date=YYYY-MM-DD/
-data/raw/zillow/metro_zori_nsa/snapshot_date=YYYY-MM-DD/
-data/raw/redfin/city_market_tracker/snapshot_date=YYYY-MM-DD/
-data/raw/redfin/metro_market_tracker/snapshot_date=YYYY-MM-DD/
-```
-
-Configured raw file patterns:
-
-```text
-data/raw/zillow/city_zori/snapshot_date=YYYY-MM-DD/*.csv
-data/raw/zillow/city_zori_nsa/snapshot_date=YYYY-MM-DD/*.csv
-data/raw/zillow/metro_zori/snapshot_date=YYYY-MM-DD/*.csv
-data/raw/zillow/metro_zori_nsa/snapshot_date=YYYY-MM-DD/*.csv
-data/raw/redfin/city_market_tracker/snapshot_date=YYYY-MM-DD/*.tsv*
-data/raw/redfin/metro_market_tracker/snapshot_date=YYYY-MM-DD/*.tsv*
-data/raw/fred/mortgage_rates/snapshot_date=YYYY-MM-DD/*.json
-data/raw/fred/hpi/snapshot_date=YYYY-MM-DD/*.json
-data/raw/fred/active_listing_count/snapshot_date=YYYY-MM-DD/*.json
-```
+Configured datasets include:
+- Zillow: `city_zori`, `city_zori_nsa`, `metro_zori`, `metro_zori_nsa`, `county_zori`, `county_zori_nsa`, `city_zhvi`, `metro_zhvi`, `county_zhvi`
+- Redfin: `city_market_tracker`, `metro_market_tracker`, `county_market_tracker`
+- FRED: `mortgage_rates`, `hpi`, `active_listing_count`
 
 ## Bronze Pipeline
 
-Run all configured datasets:
+Run all:
 
 ```bash
-PYTHONPATH=src poetry run python -m real_estate_dashboard.bronze.bronze_runner --snapshot-date 2026-03-10
+PYTHONPATH=src poetry run python -m real_estate_dashboard.bronze.bronze_runner --snapshot-date 2026-03-21
 ```
 
 Run one dataset:
 
 ```bash
-PYTHONPATH=src poetry run python -m real_estate_dashboard.bronze.bronze_runner --snapshot-date 2026-03-10 --dataset mortgage_rates
+PYTHONPATH=src poetry run python -m real_estate_dashboard.bronze.bronze_runner --snapshot-date 2026-03-21 --dataset county_market_tracker
 ```
 
-Valid dataset values for `--dataset`:
+Behavior:
+- Reads `config/bronze_datasets.yaml`.
+- Writes partitioned parquet: `data/bronze/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/`
+- Idempotent per dataset+snapshot_date (existing partition -> skip).
+- Uses staging + promote write flow to avoid partial publishes.
+- Snapshot date must be `YYYY-MM-DD`.
 
-```text
-city_zori
-metro_zori
-city_market_tracker
-metro_market_tracker
-mortgage_rates
-hpi
-active_listing_count
-```
-
-Behavior notes:
-
-- Bronze uses partitioned output at `data/bronze/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/`.
-- If a partition for the same dataset + snapshot date already exists, the run is skipped.
-- Writes are staged first and only promoted on success, so failed runs do not publish partial partitions.
-- `--snapshot-date` must be in `YYYY-MM-DD` format.
-
-Run logs are written to:
+Logs:
 
 ```text
 data/logs/bronze_runs/
@@ -102,40 +94,24 @@ data/logs/bronze_runs/
 
 ## Silver Pipeline
 
-The silver layer reads bronze parquet partitions and applies configurable, dataset-specific cleanup:
-
-- column exclusion (`columns_drop`)
-- optional reshape (`reshape.operation: none|melt`)
-- date casting and inferred numeric casting (including numeric-looking object columns)
-- conservative string standardization on inferred string columns (trim + collapse whitespace only)
-- validation reporting for row counts, null counts, and duplicate key counts
-
-Run all configured silver datasets:
+Run all:
 
 ```bash
-PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date 2026-03-10
+PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date 2026-03-21
 ```
 
-Run one silver dataset:
+Run one dataset:
 
 ```bash
-PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date 2026-03-10 --dataset mortgage_rates
+PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date 2026-03-21 --dataset metro_zori_nsa
 ```
 
-Input/output path patterns:
+Behavior:
+- Reads `config/silver_datasets.yaml`.
+- Applies per-dataset cleanup and reshape (`none`/`melt`), type casting, and validation.
+- Writes: `data/silver/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/`
 
-```text
-data/bronze/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/
-data/silver/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/
-```
-
-Config file:
-
-```text
-config/silver_datasets.yaml
-```
-
-Run logs are written to:
+Logs:
 
 ```text
 data/logs/silver_runs/
@@ -143,47 +119,65 @@ data/logs/silver_runs/
 
 ## Gold Pipeline
 
-Run all configured gold datasets:
+Run all:
 
 ```bash
-PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-10
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-21
 ```
 
-Run one gold dataset:
+Run one dataset:
 
 ```bash
-PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-10 --dataset gold_atl_market_overview_monthly
-PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-10 --dataset gold_atl_market_overview_monthly_nsa
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-21 --dataset dim_location
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date 2026-03-21 --dataset fact_zillow_zori_city_monthly
 ```
 
-Input/output path patterns:
+Behavior:
+- Reads dataset definitions from [`config/gold_datasets.yaml`](config/gold_datasets.yaml).
+- Reads location scope from [`config/gold_location_scope.yaml`](config/gold_location_scope.yaml).
+- Supports dependencies on both silver inputs and previously-built gold datasets.
+- Idempotent partition output with staging/promotion.
+- Writes: `data/gold/<gold_dataset>/snapshot_date=YYYY-MM-DD/`
 
-```text
-data/silver/<source_system>/<source_dataset>/snapshot_date=YYYY-MM-DD/
-data/gold/<gold_dataset>/snapshot_date=YYYY-MM-DD/
-```
-
-Run logs are written to:
+Logs:
 
 ```text
 data/logs/gold_runs/
 ```
 
-Behavior notes:
+### Gold Model (Current)
 
-- Gold is idempotent: if the same output partition already exists, the run is skipped.
-- Writes are staged and promoted only after successful transform + validation.
-- Current gold dataset scope is Atlanta metro only with two monthly datasets:
-  - `gold_atl_market_overview_monthly` (SA)
-  - `gold_atl_market_overview_monthly_nsa` (NSA)
-- Seasonality basis:
-  - SA table uses SA Redfin + SA ZORI + SA ZHVI + FRED mortgage rates.
-  - NSA table uses NSA Redfin + NSA ZORI + SA ZHVI + FRED mortgage rates.
+Dimensions:
+- `dim_location`
+- `dim_date`
 
-## Tests
+Fact tables:
+- Redfin monthly facts by level: metro/county/city/custom_region with `seasonal_adj_flag` (`SA`/`NSA`)
+- Zillow ZHVI monthly facts by level: metro/county/city/custom_region
+- Zillow ZORI monthly facts by level: metro/county/city/custom_region with `seasonal_adj_flag` (`SA`/`NSA`)
+- FRED monthly mortgage fact: `fact_fred_mortgage_rates_monthly`
 
-Run tests with:
+## Run Order
+
+For a new snapshot date, run in order:
+
+```bash
+PYTHONPATH=src poetry run python -m real_estate_dashboard.bronze.bronze_runner --snapshot-date YYYY-MM-DD
+PYTHONPATH=src poetry run python -m real_estate_dashboard.silver.silver_runner --snapshot-date YYYY-MM-DD
+PYTHONPATH=src poetry run python -m real_estate_dashboard.gold.gold_runner --snapshot-date YYYY-MM-DD
+```
+
+## Testing
+
+Run all tests:
 
 ```bash
 poetry run python -m unittest discover -s tests -v
+```
+
+Run a subset:
+
+```bash
+poetry run python -m unittest tests.test_gold_transforms -v
+poetry run python -m unittest tests.test_gold_pipeline -v
 ```

@@ -197,6 +197,125 @@ class GoldPipelineTests(unittest.TestCase):
             self.assertEqual("FAILED", log_payload["status"])
             self.assertIn("duplicate rows detected", log_payload["error_message"])
 
+    def test_run_dataset_dim_location_validates_required_non_null_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            snapshot_date = "2026-03-10"
+            config = GoldDatasetConfig(
+                gold_dataset="dim_location",
+                grain="location_key",
+                sources=(GoldSourceRef("redfin", "metro_market_tracker", ("region",)),),
+                atlanta_filters={},
+                unique_key_columns=("location_key",),
+                required_non_null_columns=("location_key", "location_name", "location_level", "state"),
+            )
+            output_df = pl.DataFrame(
+                {
+                    "location_key": ["metro|ga|atlanta metro"],
+                    "location_level": ["metro"],
+                    "location_name": ["Atlanta Metro"],
+                    "state": ["GA"],
+                    "market_code": ["12060"],
+                    "parent_metro_key": [None],
+                    "parent_county_key": [None],
+                    "custom_region_id": [None],
+                    "custom_region_name": [None],
+                    "is_focus_location": [True],
+                }
+            )
+
+            with mock.patch(
+                "real_estate_dashboard.gold.gold_runner.read_required_silver_inputs",
+                return_value={},
+            ), mock.patch(
+                "real_estate_dashboard.gold.gold_runner.run_gold_transforms",
+                return_value=output_df,
+            ):
+                output_file = _run_dataset(
+                    dataset_config=config,
+                    silver_root=project_root / "data" / "silver",
+                    gold_root=project_root / "data" / "gold",
+                    log_root=project_root / "data" / "logs" / "gold_runs",
+                    run_id="gold_20260310_000010",
+                    snapshot_date=snapshot_date,
+                )
+
+            self.assertIsNotNone(output_file)
+            assert output_file is not None
+            self.assertTrue(output_file.exists())
+
+    def test_overview_fails_with_clear_message_when_fact_dependency_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            snapshot_date = "2026-03-10"
+            config = GoldDatasetConfig(
+                gold_dataset="gold_atl_market_overview_monthly",
+                grain="month_end",
+                sources=(
+                    GoldSourceRef("gold", "fact_redfin_metro_monthly", ("month_end",)),
+                    GoldSourceRef("gold", "fact_zillow_zhvi_metro_monthly", ("month_end",)),
+                    GoldSourceRef("gold", "fact_zillow_zori_metro_monthly", ("month_end",)),
+                    GoldSourceRef("gold", "fact_fred_mortgage_rates_monthly", ("month_end",)),
+                ),
+                atlanta_filters={},
+                unique_key_columns=("month_end",),
+                required_non_null_columns=("month_end", "market_name", "market_code", "mortgage_rate_monthly_avg"),
+            )
+
+            with self.assertRaisesRegex(FileNotFoundError, "Gold partition not found"):
+                _run_dataset(
+                    dataset_config=config,
+                    silver_root=project_root / "data" / "silver",
+                    gold_root=project_root / "data" / "gold",
+                    log_root=project_root / "data" / "logs" / "gold_runs",
+                    run_id="gold_20260310_000011",
+                    snapshot_date=snapshot_date,
+                )
+
+            log_files = list((project_root / "data" / "logs" / "gold_runs").glob("*.json"))
+            self.assertEqual(1, len(log_files))
+            log_payload = json.loads(log_files[0].read_text(encoding="utf-8"))
+            self.assertEqual("FAILED", log_payload["status"])
+            self.assertIn("Gold partition not found", log_payload["error_message"])
+
+    def test_overview_required_non_null_columns_are_enforced(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            snapshot_date = "2026-03-10"
+            config = GoldDatasetConfig(
+                gold_dataset="gold_atl_market_overview_monthly",
+                grain="month_end",
+                sources=(GoldSourceRef("redfin", "metro_market_tracker", ("period_end",)),),
+                atlanta_filters={},
+                unique_key_columns=("month_end",),
+                required_non_null_columns=("month_end", "market_name", "market_code", "mortgage_rate_monthly_avg"),
+            )
+            output_df = pl.DataFrame(
+                {
+                    "month_end": [dt.datetime(2025, 1, 31)],
+                    "market_name": ["Atlanta Metro"],
+                    "market_code": ["12060"],
+                    "mortgage_rate_monthly_avg": [None],
+                }
+            )
+
+            with mock.patch(
+                "real_estate_dashboard.gold.gold_runner.read_required_silver_inputs",
+                return_value={},
+            ), mock.patch(
+                "real_estate_dashboard.gold.gold_runner.run_gold_transforms",
+                return_value=output_df,
+            ):
+                with self.assertRaisesRegex(ValueError, "required non-null columns contain nulls or are missing"):
+                    _run_dataset(
+                        dataset_config=config,
+                        silver_root=project_root / "data" / "silver",
+                        gold_root=project_root / "data" / "gold",
+                        log_root=project_root / "data" / "logs" / "gold_runs",
+                        run_id="gold_20260310_000012",
+                        snapshot_date=snapshot_date,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

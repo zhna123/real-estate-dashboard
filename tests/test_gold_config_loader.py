@@ -12,7 +12,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from real_estate_dashboard.gold.config_loader import load_gold_config
+from real_estate_dashboard.gold.config_loader import load_gold_config, load_gold_location_scope
 
 
 class GoldConfigLoaderTests(unittest.TestCase):
@@ -282,6 +282,242 @@ class GoldConfigLoaderTests(unittest.TestCase):
                 r"'sources\[1\]\.required_columns' must be a list of strings",
             ):
                 load_gold_config(config_path)
+
+    def test_fact_dataset_entries_parse_with_expected_source_refs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "gold.yaml"
+            payload = {
+                "datasets": [
+                    {
+                        "gold_dataset": "fact_redfin_city_monthly",
+                        "grain": "location_key_month_end",
+                        "sources": [
+                            {
+                                "source_system": "redfin",
+                                "source_dataset": "city_market_tracker",
+                                "required_columns": ["period_end", "region", "is_seasonally_adjusted"],
+                            },
+                            {
+                                "source_system": "gold",
+                                "source_dataset": "dim_location",
+                                "required_columns": ["location_key", "location_level", "location_name"],
+                            },
+                        ],
+                        "atlanta_filters": {},
+                        "unique_key_columns": ["location_key", "month_end"],
+                        "required_non_null_columns": ["location_key", "month_end", "_meta_source_system", "_meta_source_dataset"],
+                    },
+                    {
+                        "gold_dataset": "gold_atl_market_overview_monthly",
+                        "grain": "month_end",
+                        "sources": [
+                            {
+                                "source_system": "gold",
+                                "source_dataset": "fact_redfin_metro_monthly",
+                                "required_columns": ["month_end", "median_sale_price"],
+                            },
+                            {
+                                "source_system": "gold",
+                                "source_dataset": "fact_zillow_zhvi_metro_monthly",
+                                "required_columns": ["month_end", "zhvi"],
+                            },
+                            {
+                                "source_system": "gold",
+                                "source_dataset": "fact_zillow_zori_metro_monthly",
+                                "required_columns": ["month_end", "zori"],
+                            },
+                            {
+                                "source_system": "gold",
+                                "source_dataset": "fact_fred_mortgage_rates_monthly",
+                                "required_columns": ["month_end", "mortgage_rate_monthly_avg"],
+                            },
+                        ],
+                        "atlanta_filters": {},
+                        "unique_key_columns": ["month_end"],
+                        "required_non_null_columns": ["month_end", "market_name", "market_code", "mortgage_rate_monthly_avg"],
+                    },
+                ]
+            }
+            config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+            loaded = load_gold_config(config_path)
+            self.assertEqual(2, len(loaded))
+            self.assertIn(("redfin", "city_market_tracker"), {(s.source_system, s.source_dataset) for s in loaded[0].sources})
+            self.assertIn(("gold", "dim_location"), {(s.source_system, s.source_dataset) for s in loaded[0].sources})
+            self.assertTrue(all(source.source_system == "gold" for source in loaded[1].sources))
+
+    def test_dim_dataset_missing_atlanta_filters_has_actionable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "gold.yaml"
+            payload = {
+                "datasets": [
+                    {
+                        "gold_dataset": "dim_location",
+                        "grain": "location_key",
+                        "sources": [
+                            {
+                                "source_system": "redfin",
+                                "source_dataset": "metro_market_tracker",
+                                "required_columns": ["region"],
+                            }
+                        ],
+                    }
+                ]
+            }
+            config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                r"dataset\[0\] \(dim_location\): missing required field 'atlanta_filters'",
+            ):
+                load_gold_config(config_path)
+
+    def test_fact_dataset_missing_sources_has_actionable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "gold.yaml"
+            payload = {
+                "datasets": [
+                    {
+                        "gold_dataset": "fact_redfin_city_monthly",
+                        "grain": "location_key_month_end",
+                        "atlanta_filters": {},
+                    }
+                ]
+            }
+            config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                r"dataset\[0\] \(fact_redfin_city_monthly\): missing required field 'sources'",
+            ):
+                load_gold_config(config_path)
+
+
+class GoldLocationScopeLoaderTests(unittest.TestCase):
+    def test_load_gold_location_scope_success(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "gold_location_scope.yaml"
+            payload = {
+                "scope_name": "atlanta_hierarchy_v1",
+                "metro_focus": {
+                    "name": "Atlanta Metro",
+                    "state": "GA",
+                    "redfin_region": "Atlanta, GA metro area",
+                    "zillow_regionname": "Atlanta, GA",
+                    "zillow_regiontype": "msa",
+                    "market_code": "12060",
+                },
+                "counties_focus": [
+                    {
+                        "canonical_county_name": "Gwinnett County",
+                        "state": "GA",
+                        "aliases": ["Gwinnett County", "Gwinnett County, GA"],
+                    }
+                ],
+                "cities_focus": [
+                    {
+                        "canonical_city_name": "Alpharetta",
+                        "state": "GA",
+                        "expected_county": "North Fulton",
+                    }
+                ],
+                "custom_regions": [
+                    {
+                        "custom_region_id": "north_fulton",
+                        "custom_region_name": "North Fulton",
+                        "definition_version": "2026-03-21",
+                        "member_cities": ["Alpharetta", "Johns Creek"],
+                        "aggregation_method": "city_mean",
+                    }
+                ],
+            }
+            config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+            loaded = load_gold_location_scope(config_path)
+            self.assertEqual("atlanta_hierarchy_v1", loaded.scope_name)
+            self.assertEqual("12060", loaded.metro_focus.market_code)
+            self.assertEqual(("Alpharetta", "Johns Creek"), loaded.custom_regions[0].member_cities)
+
+    def test_load_gold_location_scope_missing_custom_regions_key_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "gold_location_scope.yaml"
+            payload = {
+                "scope_name": "atlanta_hierarchy_v1",
+                "metro_focus": {
+                    "name": "Atlanta Metro",
+                    "state": "GA",
+                    "redfin_region": "Atlanta, GA metro area",
+                    "zillow_regionname": "Atlanta, GA",
+                    "zillow_regiontype": "msa",
+                    "market_code": "12060",
+                },
+                "counties_focus": [
+                    {
+                        "canonical_county_name": "Gwinnett County",
+                        "state": "GA",
+                        "aliases": ["Gwinnett County", "Gwinnett County, GA"],
+                    }
+                ],
+                "cities_focus": [
+                    {
+                        "canonical_city_name": "Alpharetta",
+                        "state": "GA",
+                        "expected_county": "North Fulton",
+                    }
+                ],
+            }
+            config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                r"missing required key 'custom_regions'",
+            ):
+                load_gold_location_scope(config_path)
+
+    def test_load_gold_location_scope_empty_member_cities_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "gold_location_scope.yaml"
+            payload = {
+                "scope_name": "atlanta_hierarchy_v1",
+                "metro_focus": {
+                    "name": "Atlanta Metro",
+                    "state": "GA",
+                    "redfin_region": "Atlanta, GA metro area",
+                    "zillow_regionname": "Atlanta, GA",
+                    "zillow_regiontype": "msa",
+                    "market_code": "12060",
+                },
+                "counties_focus": [
+                    {
+                        "canonical_county_name": "Gwinnett County",
+                        "state": "GA",
+                        "aliases": ["Gwinnett County", "Gwinnett County, GA"],
+                    }
+                ],
+                "cities_focus": [
+                    {
+                        "canonical_city_name": "Alpharetta",
+                        "state": "GA",
+                        "expected_county": "North Fulton",
+                    }
+                ],
+                "custom_regions": [
+                    {
+                        "custom_region_id": "north_fulton",
+                        "custom_region_name": "North Fulton",
+                        "definition_version": "2026-03-21",
+                        "member_cities": [],
+                        "aggregation_method": "city_mean",
+                    }
+                ],
+            }
+            config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                r"custom_regions\[0\]\.member_cities' must be a non-empty list",
+            ):
+                load_gold_location_scope(config_path)
 
 
 if __name__ == "__main__":
